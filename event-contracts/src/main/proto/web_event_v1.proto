@@ -1,0 +1,39 @@
+// Event wire contract v1. Normative source: docs/01-contracts.md §3.
+// Never reuse or renumber fields; a breaking change needs a v2 topic/contract.
+syntax = "proto3";
+package webanalytics.v1;
+option java_package = "com.example.webanalytics.contracts.proto";
+option java_multiple_files = true;
+
+message WebEvent {
+  string event_id = 1;
+  string website_id = 2;
+  string visitor_id = 3;
+  string session_id = 4;
+  EventType event_type = 5;
+  string page_path = 6;
+  string country = 7;
+  DeviceType device_type = 8;
+  optional int64 timestamp_ms = 9;
+}
+
+enum EventType {
+  EVENT_TYPE_UNSPECIFIED = 0;
+  PAGE_VIEW = 1;
+  CLICK = 2;
+  SESSION_START = 3;
+  SESSION_END = 4;
+  PURCHASE = 5;
+}
+
+enum DeviceType {
+  UNKNOWN = 0;
+  DESKTOP = 1;
+  MOBILE = 2;
+  TABLET = 3;
+}
+
+message IngestedEvent {
+  WebEvent event = 1;
+  optional int64 received_at_ms = 2;
+}

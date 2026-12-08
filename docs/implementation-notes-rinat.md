@@ -58,3 +58,47 @@ or measurement that was not actually run.
   (`.env.example` proposes `analytics_writer` / `analytics_reader`), PostgreSQL credentials variables.
 - Shared error semantics (docs/01 §6) and root Compose layout (docs/03 §1).
 - Integration order for shared files: root Gradle files and `.env.example` change via PR on a shared branch.
+
+## R02 — Shared contracts, JSON / Protobuf, validation
+
+**Status:** done (unit level). Module `event-contracts` depends only on protobuf-java and jackson-databind.
+
+### Files (`event-contracts/`)
+
+- `src/main/proto/web_event_v1.proto` — exactly docs/01 §3.
+- `contracts/WebEventJson` — explicit JSON DTO; `WebEventJsonMapper` — strict JSON parsing to raw fields
+  and JSON encoding of a canonical event (for the load generator). Not Protobuf JSON format.
+- `contracts/WebEventProtobufMapper` — Protobuf `WebEvent` bytes to raw fields.
+- `contracts/WebEventValidator` — pure validation + canonicalization to Protobuf `WebEvent`.
+- `contracts/WebEventCodec` — Collector entry point: `decodeJson` / `decodeProtobuf` with an injected UTC `Clock`.
+- `contracts/KafkaEventRecords` — key `websiteId:visitorId`, `ingest` (server receivedAt), value bytes,
+  and `decode(key, value)` for the Processor (structure, receivedAt, contract with receivedAt as reference
+  time, canonical form, key).
+- Errors: `MalformedEventException` → `MALFORMED_BODY`, `EventValidationException` (list of `FieldError`)
+  → `VALIDATION_ERROR`, `InvalidKafkaRecordException` → poison record (R06).
+- Tests: `WebEventCodecTest`, `KafkaEventRecordsTest`, `ProtoContractTest`.
+
+### Commands and results
+
+- `./gradlew :event-contracts:test` → 98 tests, 0 failed, 0 skipped.
+- `./gradlew clean build` → BUILD SUCCESSFUL.
+
+### Interpretation decisions (flag for review if they conflict with Sasha's expectations)
+
+- **Malformed vs validation:** not a single JSON object, invalid UTF-8, duplicate keys, trailing content,
+  invalid Protobuf bytes, invalid UTF-8 in a Protobuf string → `MALFORMED_BODY`. Unknown JSON field,
+  non-string JSON value, wrong format/range → `VALIDATION_ERROR` with the field name. All field errors of
+  one request are reported together; messages never echo submitted values.
+- **UUIDs:** canonical 8-4-4-4-12 hex form; uppercase input accepted and canonicalized to lowercase
+  (so key and identity are stable). Nil UUID rejected.
+- **Protobuf presence:** empty string = absent (proto3); `EVENT_TYPE_UNSPECIFIED` = missing event type;
+  unknown enum numbers rejected; `timestamp_ms` presence checked, so `0` (epoch) is valid. Unknown
+  Protobuf fields are ignored and not carried into the canonical event.
+- **country:** absent / null / `""` → `ZZ`; otherwise exactly `[A-Z]{2}`. **deviceType:** absent / null →
+  `UNKNOWN`; `""` is invalid.
+- **pagePath:** 1–512 UTF-8 bytes, starts with `/`, no `?`, `#` or ISO control characters, no unpaired
+  surrogates; otherwise unchanged (no URL normalization, case-sensitive).
+- **timestamp:** JSON accepts only `yyyy-MM-ddTHH:mm:ss[.f{1,3}]Z`; range `[epoch, reference + 5 min]`,
+  upper bound inclusive. Reference = server clock in the Collector, receivedAt in the Processor.
+- **Kafka decode** rejects non-canonical events (e.g. uppercase UUID, missing `ZZ` default) because the
+  Collector never produces them.
