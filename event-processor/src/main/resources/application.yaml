@@ -1,0 +1,37 @@
+# Defaults from docs/03-infrastructure.md §2; override via environment variables.
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+spring:
+  application:
+    name: event-processor
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka:9092}
+  datasource:
+    url: ${CLICKHOUSE_URL:jdbc:clickhouse://clickhouse-1:8123/analytics}
+    username: ${CLICKHOUSE_USER:default}
+    password: ${CLICKHOUSE_PASSWORD:}
+
+webanalytics:
+  instance-id: ${APP_INSTANCE_ID:processor}
+  kafka:
+    topic: ${KAFKA_TOPIC:web-events.v1}
+    group-id: ${KAFKA_GROUP_ID:web-event-processors-v1}
+    max-poll-records: ${KAFKA_MAX_POLL_RECORDS:1000}
+    retry-backoff-ms: ${KAFKA_RETRY_BACKOFF_MS:1000}
+  clickhouse:
+    insert-timeout-ms: ${CLICKHOUSE_INSERT_TIMEOUT_MS:30000}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      instance: ${APP_INSTANCE_ID:processor}
