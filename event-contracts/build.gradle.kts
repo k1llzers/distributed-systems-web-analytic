@@ -8,7 +8,7 @@ plugins {
 dependencies {
     api(platform(libs.spring.boot.bom))
     api(libs.protobuf.java)
-    api(libs.jackson.databind)
+    implementation(libs.jackson.databind)
 
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.assertj)

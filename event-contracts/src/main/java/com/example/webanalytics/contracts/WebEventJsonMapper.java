@@ -9,6 +9,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -31,9 +35,12 @@ public final class WebEventJsonMapper {
             "eventId", "websiteId", "visitorId", "sessionId", "eventType",
             "pagePath", "country", "deviceType", "timestamp");
 
-    /** ISO 8601 UTC with 'Z' and at most millisecond precision. */
-    private static final Pattern TIMESTAMP_PATTERN =
-            Pattern.compile("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?Z");
+    /**
+     * ISO 8601 UTC with 'Z' and at most millisecond precision. Hours 00-23 and seconds 00-59 only:
+     * {@link Instant#parse} would otherwise accept "24:00:00" (next day) and leap second ":60".
+     */
+    private static final Pattern TIMESTAMP_PATTERN = Pattern.compile(
+            "\\d{4}-\\d{2}-\\d{2}T([01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(\\.\\d{1,3})?Z");
     private static final DateTimeFormatter TIMESTAMP_FORMAT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC);
     private static final int MAX_REPORTED_FIELD_NAME = 64;
@@ -58,7 +65,7 @@ public final class WebEventJsonMapper {
     public static Decoded decode(byte[] body) {
         JsonNode root;
         try {
-            root = MAPPER.readTree(body);
+            root = MAPPER.readTree(decodeUtf8(body));
         } catch (IOException e) {
             throw new MalformedEventException("Body is not valid JSON", e);
         }
@@ -134,6 +141,22 @@ public final class WebEventJsonMapper {
             return MAPPER.writeValueAsBytes(node);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Cannot serialize event JSON", e);
+        }
+    }
+
+    /**
+     * The body must be UTF-8 (docs/01). Decoding strictly here stops Jackson from auto-detecting
+     * UTF-16/UTF-32; their bytes are either invalid UTF-8 or contain NULs that are not valid JSON.
+     */
+    private static String decodeUtf8(byte[] body) {
+        try {
+            return StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(body))
+                    .toString();
+        } catch (CharacterCodingException e) {
+            throw new MalformedEventException("Body is not valid UTF-8", e);
         }
     }
 

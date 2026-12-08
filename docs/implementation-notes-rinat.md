@@ -80,7 +80,7 @@ or measurement that was not actually run.
 
 ### Commands and results
 
-- `./gradlew :event-contracts:test` → 98 tests, 0 failed, 0 skipped.
+- `./gradlew :event-contracts:test` → 98 tests, 0 failed, 0 skipped (103 after the review fixes below).
 - `./gradlew clean build` → BUILD SUCCESSFUL.
 
 ### Interpretation decisions (flag for review if they conflict with Sasha's expectations)
@@ -100,6 +100,10 @@ or measurement that was not actually run.
   surrogates; otherwise unchanged (no URL normalization, case-sensitive).
 - **timestamp:** JSON accepts only `yyyy-MM-ddTHH:mm:ss[.f{1,3}]Z`; range `[epoch, reference + 5 min]`,
   upper bound inclusive. Reference = server clock in the Collector, receivedAt in the Processor.
+- **JSON encoding:** the body is decoded as strict UTF-8 before parsing, so UTF-16/UTF-32 and Latin-1
+  bodies are `MALFORMED_BODY` (Jackson alone auto-detects UTF-16 — found in review, fixed with tests).
+- **Timestamp fields:** hour 00–23, minute/second 00–59; `T24:00:00Z` and leap second `:60` are rejected
+  (`Instant.parse` alone accepts both — found in review, fixed with tests).
 - **Kafka decode** rejects non-canonical events (e.g. uppercase UUID, missing `ZZ` default) because the
   Collector never produces them.
 

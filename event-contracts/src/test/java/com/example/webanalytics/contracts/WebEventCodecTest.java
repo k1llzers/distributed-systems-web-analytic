@@ -15,6 +15,7 @@ import com.example.webanalytics.contracts.proto.EventType;
 import com.example.webanalytics.contracts.proto.WebEvent;
 import com.google.protobuf.ByteString;
 import com.google.protobuf.UnknownFieldSet;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Nested;
@@ -181,6 +182,10 @@ class WebEventCodecTest {
                 "\"2026-12-07T12:00:01\"",            // no zone
                 "\"2026-12-07 12:00:01Z\"",
                 "\"2026-13-07T12:00:01Z\"",           // invalid month
+                "\"2026-02-30T12:00:01Z\"",           // invalid day
+                "\"2026-12-06T24:00:00Z\"",           // hour 24 (would mean the next day)
+                "\"2016-12-31T23:59:60Z\"",           // leap second
+                "\"2026-12-07T12:60:00Z\"",           // minute 60
                 "\"1765108801123\""})
         void invalidTimestampFormatIsRejected(String value) {
             assertInvalid(() -> codec.decodeJson(jsonWith("timestamp", value)), "timestamp");
@@ -356,6 +361,17 @@ class WebEventCodecTest {
             body[i + 1] = (byte) 0x28;
             byte[] finalBody = body;
             assertThatThrownBy(() -> codec.decodeJson(finalBody)).isInstanceOf(MalformedEventException.class);
+        }
+
+        @Test
+        void nonUtf8JsonEncodingsAreMalformed() {
+            assertThat(codec.decodeJson(utf8(JSON))).isNotNull();
+            byte[] utf16le = JSON.getBytes(StandardCharsets.UTF_16LE);
+            byte[] utf16WithBom = JSON.getBytes(StandardCharsets.UTF_16);
+            byte[] latin1 = JSON.replace("/products/phone", "/café").getBytes(StandardCharsets.ISO_8859_1);
+            for (byte[] body : List.of(utf16le, utf16WithBom, latin1)) {
+                assertThatThrownBy(() -> codec.decodeJson(body)).isInstanceOf(MalformedEventException.class);
+            }
         }
 
         @Test
