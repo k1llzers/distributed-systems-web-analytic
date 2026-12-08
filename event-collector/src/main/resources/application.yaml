@@ -7,7 +7,12 @@ spring:
   application:
     name: event-collector
   kafka:
+    # Connection and wire format (docs/01 §4). Reliability settings are added with the producer (R04).
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka:9092}
+    client-id: ${APP_INSTANCE_ID:collector}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
 
 webanalytics:
   instance-id: ${APP_INSTANCE_ID:collector}

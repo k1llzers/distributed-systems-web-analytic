@@ -29,8 +29,32 @@ Java 21 (Kotlin in `analytics-service`), Spring Boot 3.5, Gradle Kotlin DSL.
 ./gradlew clean build          # compile all modules + unit tests (no Docker needed)
 ./gradlew test                 # unit tests only
 ./gradlew integrationTest      # tests tagged "integration": real Kafka/ClickHouse/PostgreSQL via Docker
+./gradlew :event-processor:integrationTest --tests '*KafkaTopicContractIT'   # Kafka topic contract (R03)
 ./gradlew :event-collector:bootRun
 ```
+
+## Local environment (Docker Compose)
+
+Currently `compose.yaml` contains Kafka only (other services are added as they are implemented).
+
+```bash
+docker compose up -d --wait               # single-node KRaft Kafka + one-shot kafka-init
+docker compose ps -a                      # kafka: healthy; kafka-init: Exited (0)
+docker compose logs kafka-init            # "[kafka-init] OK: web-events.v1 partitions=6 rf=1 ..."
+docker compose run --rm kafka-init        # re-check topic settings at any time (idempotent)
+docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh \
+  --bootstrap-server kafka:9092 --describe --group web-event-processors-v1   # committed lag
+docker compose down                       # stop, keep data
+docker compose down -v                    # destructive: also deletes Kafka data (test environments only)
+```
+
+Note: `up --wait` does not wait for `kafka-init` to finish while no application service depends on it;
+check `docker compose ps -a` / logs. In Git Bash on Windows, prefix `docker compose exec ... /opt/...`
+commands with `MSYS_NO_PATHCONV=1`.
+
+Kafka topic `web-events.v1`: 6 partitions, replication factor 1, retention 72h, `cleanup.policy=delete`,
+automatic topic creation disabled. `kafka-init` creates the topic if missing and fails (without changing
+anything) if an existing topic differs. Kafka is reachable only inside the Compose network.
 
 Local configuration: copy `.env.example` to `.env`. Dependency versions are pinned in
 `gradle/libs.versions.toml` (plus the Spring Boot BOM); Docker image tags are pinned in `.env.example`.

@@ -102,3 +102,56 @@ or measurement that was not actually run.
   upper bound inclusive. Reference = server clock in the Collector, receivedAt in the Processor.
 - **Kafka decode** rejects non-canonical events (e.g. uppercase UUID, missing `ZZ` default) because the
   Collector never produces them.
+
+## R03 — Kafka infrastructure
+
+**Status:** done.
+
+### Files
+
+- `compose.yaml` — `kafka` (apache/kafka 3.9.2, single-node KRaft combined broker/controller, advertised
+  `kafka:9092` on the Compose network only, named volume `kafka-data`, healthcheck via
+  `kafka-broker-api-versions.sh` with bounded start period/retries, heap 1 GiB, `auto.create.topics.enable=false`,
+  offsets/transaction state RF 1) and `kafka-init` (one-shot, same image, `restart: "no"`, depends on
+  `kafka` healthy).
+- `infra/kafka/create-topic.sh` — creates `web-events.v1` if missing (6 partitions, RF 1,
+  `retention.ms=259200000`, `cleanup.policy=delete`), then verifies the actual topic and broker settings
+  (`auto.create.topics.enable=false`, `offsets.topic.replication.factor=1`). On mismatch it prints every
+  difference and exits 1; it never alters an existing topic. Every admin call is bounded by `timeout 60`.
+- `event-collector` / `event-processor` `application.yaml` — Kafka connection and wire format from env:
+  `KAFKA_BOOTSTRAP_SERVERS`, `KAFKA_TOPIC`, `KAFKA_GROUP_ID` (`web-event-processors-v1`), client id =
+  `APP_INSTANCE_ID`, String key / byte[] value (de)serializers. Producer reliability (R04) and consumer
+  poll/commit settings (R05) are not part of R03.
+- `event-processor/src/test/.../kafka/KafkaTopicContractIT` — `@Tag("integration")`, Testcontainers with
+  the same pinned image; runs the real init script inside the broker container.
+- Root `build.gradle.kts`: tests get system property `webanalytics.repoRoot`.
+- `.env.example`: `KAFKA_CLUSTER_ID`, `KAFKA_HEAP_OPTS`. README: Compose commands.
+
+### Commands and results (Docker 28.3.3, Compose v2.39.2, Windows 11)
+
+- `docker compose config -q` → OK.
+- `docker compose up -d --wait` → kafka healthy after ~5 s; `kafka-init` exited 0:
+  `OK: web-events.v1 partitions=6 rf=1 retention.ms=259200000 cleanup.policy=delete`.
+- `docker compose run --rm kafka-init` (topic exists) → exit 0 (idempotent).
+- Same with `KAFKA_TOPIC_PARTITIONS=3 KAFKA_TOPIC_RETENTION_MS=1000` → exit 1, reports both differences,
+  topic unchanged.
+- Producing to a non-existing topic → `TimeoutException` / `UNKNOWN_TOPIC_OR_PARTITION`; only
+  `web-events.v1` exists (auto-creation disabled).
+- `docker compose down` + `up` → 3 test messages still present; init verified the existing topic.
+  The test volume was then removed with `docker compose down -v` (it held non-Protobuf test messages).
+- `./gradlew :event-processor:integrationTest` → `KafkaTopicContractIT` 4 tests, 0 failures:
+  topic parameters via AdminClient; init idempotent + mismatch refused; auto-creation disabled;
+  60 Protobuf `IngestedEvent` records (2 sites × 10 visitors × 3) with `acks=all` + idempotent producer:
+  partition = murmur2(key) mod 6 and stable per key, keys spread over several partitions, per-key order
+  preserved, values decode with `KafkaEventRecords.decode`; uncommitted consumption is replayed to the
+  same group; after `commitSync` committed offsets equal log-end offsets and nothing is redelivered.
+
+### Notes / limitations
+
+- RF 1, single broker: no broker HA; disk loss loses accepted events (docs/03 failure matrix).
+- `docker compose up --wait` treats the running one-shot `kafka-init` as ready and does not wait for its
+  exit while no application service depends on it. In R08 Collector/Processor get
+  `depends_on: kafka-init: condition: service_completed_successfully`, so `--wait` will cover it.
+  `docker compose wait kafka-init` does not help for an already exited container (Compose v2.39.2).
+- The integration test lives in `event-processor` (it uses only kafka-clients, not Processor code) to avoid
+  an extra Gradle module.

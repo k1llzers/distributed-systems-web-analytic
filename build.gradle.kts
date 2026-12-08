@@ -36,6 +36,8 @@ subprojects {
 
     tasks.withType<Test>().configureEach {
         systemProperty("user.timezone", "UTC")
+        // Integration tests use files outside the module (e.g. infra/kafka/create-topic.sh).
+        systemProperty("webanalytics.repoRoot", rootDir.absolutePath)
     }
 
     // Unit tests (`test`) must not need Docker. Tests that use real Kafka, ClickHouse or

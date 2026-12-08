@@ -8,6 +8,11 @@
         <option name="modules">
           <set>
             <option value="$PROJECT_DIR$" />
+            <option value="$PROJECT_DIR$/analytics-service" />
+            <option value="$PROJECT_DIR$/event-collector" />
+            <option value="$PROJECT_DIR$/event-contracts" />
+            <option value="$PROJECT_DIR$/event-processor" />
+            <option value="$PROJECT_DIR$/load-tests" />
           </set>
         </option>
       </GradleProjectSettings>
