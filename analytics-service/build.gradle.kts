@@ -1,9 +1,20 @@
 // Owned by Sasha (Analytics API, PostgreSQL/Flyway, ClickHouse queries).
-// Scaffolding only: dependencies are a proposal, adjust as needed.
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.spring)
     alias(libs.plugins.spring.boot)
+}
+
+// Keep Docker tests opt-in while allowing the workspace's required "gradlew.bat test"
+// entry point. The root integrationTest task continues to work unchanged.
+tasks.named<Test>("test") {
+    if (providers.gradleProperty("analyticsPostgresIntegration").orNull == "true") {
+        useJUnitPlatform {
+            // Use a JDK collection so Gradle does not need Kotlin's EmptySet at execution time.
+            excludeTags = HashSet<String>()
+            includeTags("integration")
+        }
+    }
 }
 
 dependencies {

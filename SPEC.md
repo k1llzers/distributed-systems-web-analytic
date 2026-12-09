@@ -1,6 +1,6 @@
 # Distributed Web Analytics — специфікація MVP
 
-Версія: 1.0 · Статус: baseline, готовий до реалізації після погодження прийнятих рішень. Термін: 7 днів, 2 розробники.
+Версія: 2.0 · Статус: baseline 2×1 збережено; додано обов'язковий окремий replication experiment 1×2 (S01). Термін: 7 днів, 2 розробники.
 
 ## 1. Мета та межі
 
@@ -19,7 +19,18 @@
 
 ### За межами baseline
 
-Автоматичне формування сесій, real-time aggregation, розподілені лічильники, race-condition експерименти зі спільним станом, Redis, outbox/inbox, exactly-once, атрибуція конверсій, складна аналітика воронок, auth/RBAC, UI, SDK, Kubernetes, динамічний resharding, реплікація БД та Kafka-кластер з кількома брокерами. Реплікація — можливе окреме розширення після завершення MVP, а не обов'язкова властивість цієї схеми. Не реалізовувати додаткові компоненти без зміни специфікації.
+Автоматичне формування сесій, real-time aggregation, розподілені лічильники, race-condition експерименти зі спільним станом, Redis, outbox/inbox, exactly-once, атрибуція конверсій, складна аналітика воронок, auth/RBAC, UI, SDK, Kubernetes, динамічний resharding, реплікація БД у baseline та Kafka-кластер з кількома брокерами. У v2 реплікація ClickHouse обов'язкова лише як окремий experiment profile нижче; PostgreSQL і Kafka залишаються одновузловими. Не реалізовувати додаткові компоненти без зміни специфікації.
+
+### Storage profiles v2 (shards × replicas)
+
+| Профіль | Призначення | Локальний engine / Keeper |
+|---|---|---|
+| 2×1 | Default baseline, два рівноважні шарди без реплікації | MergeTree, без Keeper |
+| 1×1 | Локальний vertical slice і контроль для порівнянь | MergeTree, без Keeper |
+| 1×2 | Обов'язковий окремий v2 replication experiment (S06/S10) | ReplicatedMergeTree, один ClickHouse Keeper |
+| 2×2 | Лише stretch goal; не реалізовувати в S01 | Поза обов'язковою реалізацією |
+
+У 1×2 `internal_replication=true`: Distributed INSERT надсилається одній доступній репліці shard, решту забезпечує asynchronous replication. Обов'язкового `insert_quorum=2` немає; synchronous INSERT не означає синхронного запису обох реплік. `clickhouse-1` залишається єдиним JDBC coordinator endpoint; він і single Keeper — SPOF. Production HA, physical exactly-once та zero data loss не заявляються. Кожен профіль має окремі fresh volumes; логічний storage contract незмінний (02 §4). Схема архітектури нижче показує baseline 2×1.
 
 ## 2. Архітектура
 
@@ -84,7 +95,7 @@ Collector приймає події і публікує в Kafka. Processor чи
 
 ## 5. Стек та структура
 
-Прийняте рішення: Kotlin, Java 21, Spring Boot 3.5.x (не обов'язково остання версія), Gradle Kotlin DSL, Spring MVC, Spring Kafka, JDBC, PostgreSQL, ClickHouse, Apache Kafka (KRaft), HAProxy, Protobuf, Micrometer/Prometheus, Grafana, Docker Compose, Gatling Java DSL або k6 — у MVP обрати Gatling Java DSL з генерацією Protobuf у JVM. Версії залежностей та образів мають бути зафіксовані після перевірки сумісності; не використовувати floating tags.
+Стек: Kotlin/JVM, Java 21 toolchain для всіх модулів, Spring Boot 3.5.x (не обов'язково остання версія), Gradle Kotlin DSL, Spring MVC, Spring Kafka, JDBC, PostgreSQL, ClickHouse, Apache Kafka (KRaft), HAProxy, Protobuf, Micrometer/Prometheus, Grafana, Docker Compose, Gatling Java DSL із генерацією Protobuf у JVM. Фактичний стан R01: Analytics на Kotlin, event-contracts/Collector/Processor на Java 21; це наявне відхилення від Kotlin-вимоги AGENTS.md, зафіксоване для review, без переписування коду в S01. Поточні pins та межі перевірки сумісності зафіксовано в `docs/implementation-notes-sasha.md`; root version catalog веде Рінат. Не використовувати floating tags.
 
 ```text
 web-analytics/
@@ -104,11 +115,14 @@ web-analytics/
   compose.yaml
   compose.single.yaml            # overlay: 1 collector, 1 processor
   compose.clickhouse-single.yaml # overlay: one local shard; fresh environment
+  compose.clickhouse-replicated.yaml # planned S06: separate 1×2 + Keeper, fresh volumes
   .env.example
   docs/
 ```
 
 Базовий package: `com.example.webanalytics` з підпакетами `contracts`, `collector`, `processor`, `analytics`. Для кожного сервісу достатньо простого поділу на transport/controller, application/service, infrastructure/repository; не будувати зайві framework layers. Shared module не залежить від сервісів; немає спільної бізнес-БД.
+
+Storage ownership: Саша — `analytics-service`, storage DDL/init/config та окремі storage overlays; Рінат — root Gradle/Compose/README, event-contracts/Collector/Processor і підключення storage definitions. S01 змінює лише документацію за прямим дорученням користувача; інфраструктура та S02 тут не реалізуються.
 
 ## 6. Нормативні документи
 
