@@ -291,3 +291,190 @@ Unit/web tests and unrelated modules were not rerun in this focused follow-up; t
 files are not counted as fresh results. Only the Analytics build script and this notes file
 were edited; existing staged changes were preserved. Application/API/schema behavior is unchanged
 by this correction, and there is no remaining blocker for this targeted integration run.
+
+## S03 — Single-node ClickHouse and INSERT contract
+
+Date: 2026-12-09. Status: **DONE for the isolated 1x1 storage profile and JDBC/storage checks**.
+This is not an end-to-end Processor/Kafka/API certification and does not implement S04/S05/S06.
+
+### Starting state, ownership, and preserved changes
+
+Read AGENTS.md, SASHA.md, SPEC.md, docs/01–05, both implementation notes, Processor writer,
+properties, application.yaml, complete ClickHouse IT/fixtures, environment/catalog/root Compose,
+and existing PostgreSQL storage assets before edits. Initial `git status --short` was only
+`?? SASHA.md`; both complete tracked diffs (unstaged and staged) were empty after using the
+per-command safe.directory override. S01 documentation and S02 Analytics/PostgreSQL work were
+already in the current tracked baseline. They were preserved, including all earlier notes.
+The untracked SASHA.md was not changed or staged, including its S03 checkboxes, because it is
+outside this request's authorized write paths. No global Git configuration was changed.
+
+S03 adds only the following files and appends this English-language section:
+
+- `compose.clickhouse-single.yaml` — standalone, pinned two-service storage project.
+- `infra/clickhouse/single/cluster.xml` — analytics_cluster, one shard/one replica, cluster secret.
+- `infra/clickhouse/single/bootstrap.xml` — localhost-only bootstrap identity.
+- `infra/clickhouse/bootstrap.sh` — idempotent SQL init-role/user provisioning at image startup.
+- `infra/clickhouse/schema.sql` — production-owned DDL matching the Processor contract.
+- `infra/clickhouse/init.sh` — bounded readiness, schema and service role/user initialization.
+- `infra/clickhouse/verify-schema.sql` — exact columns, topology, engine, partition/sort/sharding checks.
+- `infra/clickhouse/smoke.sh` — synthetic INSERT/SELECT/settings and negative privilege checks.
+- `infra/clickhouse/README.md` — exact startup/test/teardown commands and Rinat handoff.
+- `infra/clickhouse/.gitattributes` — preserves LF for mounted Linux scripts on Windows checkouts.
+- `analytics-service/src/test/java/com/example/webanalytics/analytics/ClickHouseStorageIT.java` —
+  narrow production-assets integration test; no Analytics API or build-script changes.
+- `docs/implementation-notes-sasha.md` — this record.
+
+Root Compose/README/Gradle/catalog/.env.example, normative documents, event-contracts/Collector/
+Processor, PostgreSQL, Kafka/HAProxy, and external systems were not changed. No commit, push, PR,
+merge, or volume deletion was performed. Existing S01 and S02 changes are baseline work, not S03 edits.
+
+### Topology, schema, access, and compatibility decisions
+
+The file is a standalone storage project, **not an overlay on root compose.yaml**. Always pass
+`-f compose.clickhouse-single.yaml -p sasha-s03-single` (or another dedicated project name).
+Its only services are clickhouse-1 and one-shot clickhouse-init, both pinned to
+clickhouse/clickhouse-server:25.8.33.6. Health dependency gates init; foreground `run --rm`
+propagates its completion/failure. Future applications must depend on successful init completion.
+Project-scoped clickhouse-single-data and clickhouse-single-logs are separate from every other
+topology. No host DB ports, Keeper, ReplicatedMergeTree, second shard, or second replica are added.
+
+Database analytics contains MergeTree events_local and Distributed events, with exactly the ten
+columns/types and order from docs/02 section 4: four UUIDs, three LowCardinality(String) columns,
+String page_path, and two DateTime64(3, 'UTC') columns. Monthly partition, sorting key
+(website_id,event_time,event_id), cluster analytics_cluster and cityHash64(toString(website_id))
+remain fixed even for one shard. Production schema.sql is whitespace/comment-normalized equal
+to the existing Processor fixture. Verification rejects incompatible existing tables; init does
+not migrate them or silently change shard count/engine.
+
+The official image creates analytics_bootstrap and removes default; bootstrap is restricted to
+loopback and provisions SQL analytics_init with analytics_init_role. Only administrative identities
+receive access management, schema creation, grant authority, and REMOTE/engine permissions for DDL.
+The two service roles grant only INSERT (writer) or SELECT (reader) on events/events_local, without
+DDL or grant option. A cluster secret preserves initial_user for Distributed forwarding instead of
+using an administrative remote service account. Smoke exercises normal local execution and forced
+remote SELECT. Writer/reader remain distinct even when Distributed reaches the underlying table.
+
+Passwords use environment interpolation and synthetic defaults consistent with .env.example's
+service pairs; no real secrets were committed. Storage-private CLICKHOUSE_INIT_PASSWORD and
+CLICKHOUSE_CLUSTER_SECRET defaults are documented locally without editing the root-owned env file.
+Service passwords are SHA-256 hashed before SQL construction; service identifiers are validated.
+Initialization is intended for these owned principals on isolated storage, not arbitrary existing
+role-membership reconciliation. Re-init briefly revokes/reapplies grants; do it before ingestion.
+
+Image bootstrap readiness is capped at 30 attempts. Custom client operations use timeout 35 and
+connect/receive/send bounds; init retries authenticated readiness up to a 60-second deadline,
+with at most one in-flight 35-second call beyond it. The one-second sleep is a polling interval,
+not an unconditional startup delay. Image bootstrap runs on restarts to apply intentional init
+password changes. Service credential changes require rerunning init; cluster-secret/init-password
+changes require server restart. See infra/clickhouse/README.md for operational details.
+
+The existing real Processor source matches URL jdbc:clickhouse://clickhouse-1:8123/analytics,
+table analytics.events, the explicit column order, setObject(UUID), setObject(Instant.ofEpochMilli),
+0/1/0 settings, retry=0, 30000 ms socket bound, 5000 ms connect bound, and 30-second statement timeout.
+Writer SQL constraints enforce async_insert=0, distributed_foreground_insert=1,
+skip_unavailable_shards=0 and execution maximum 30s. Reader forbids shard skipping and has execution
+maximum 10s. Client network/statement timeouts are still necessary. Processor's configurable timeout
+has no source-level upper validation; Rinat must keep deployment CLICKHOUSE_INSERT_TIMEOUT_MS <=30000.
+No unilateral Processor change was made.
+
+### Commands and actual results
+
+All commands below were run from the repository root. Initial sandbox-only `docker info` could not
+access the Docker named pipe; approved host access succeeded: **Docker 29.10.1, Compose v5.8.1**.
+The pinned image was absent and was pulled explicitly (allowed runtime infrastructure, not Gradle
+bootstrap). Reported image digest: sha256:0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77.
+The owner's existing Gradle 8.14.3 distribution was used; no Gradle/JDK download or installation occurred.
+
+```powershell
+docker info --format '{{.ServerVersion}}'
+docker compose version
+docker pull clickhouse/clickhouse-server:25.8.33.6
+docker compose -f compose.clickhouse-single.yaml -p sasha-s03-single config --quiet
+docker compose -f compose.clickhouse-single.yaml -p sasha-s03-single up -d --wait --wait-timeout 150 clickhouse-1
+docker compose -f compose.clickhouse-single.yaml -p sasha-s03-single run --rm clickhouse-init
+# The preceding init was repeated successfully, consecutively and after server restart.
+docker compose -f compose.clickhouse-single.yaml -p sasha-s03-single run --rm --entrypoint /bin/bash clickhouse-init /opt/analytics/smoke.sh
+docker compose -f compose.clickhouse-single.yaml -p sasha-s03-single restart clickhouse-1
+# Repeated the health wait, init, and smoke commands after restart, using the same volumes.
+```
+
+**PASS:** final Compose configuration; actual health wait; two consecutive final init runs;
+restart with retained data followed by init/smoke; system.clusters = analytics_cluster/1/1/
+clickhouse-1/9000; system.tables = Distributed events and MergeTree events_local with the exact
+keys. Writer INSERT and reader SELECT preserve milliseconds; forced remote SELECT succeeds.
+Writer SELECT on both event tables, reader INSERT/CREATE TABLE, writer CREATE USER, async_insert=1,
+distributed_foreground_insert=0 and reader skip_unavailable_shards=1 are rejected with the expected
+ACCESS_DENIED or SETTING_CONSTRAINT_VIOLATION category. Smoke generates a fresh synthetic UUID and
+appends one row each run; it does not clean up data.
+
+Early runtime iterations were **FAIL**, not passes: broad admin GRANT ALL required unrelated
+Named Collection privileges; Distributed DDL then required REMOTE (the error misleadingly reported
+TABLE ENGINE/USAGE); metadata validation initially expected unquoted engine arguments, whereas the
+server normalizes them to quoted strings. The final bootstrap uses explicit admin privileges and
+REMOTE; metadata validation matches the pinned server. A fresh Testcontainers instance subsequently
+passed production bootstrap/init twice, so validation does not rely on partially initialized volumes.
+
+Official references consulted: [Distributed/cluster secret](https://clickhouse.com/docs/engines/table-engines/special/distributed),
+[GRANT, roles, engine/source privileges](https://clickhouse.com/docs/sql-reference/statements/grant),
+[CREATE USER/default roles](https://clickhouse.com/docs/sql-reference/statements/create/user), and
+[the ClickHouse REMOTE error issue](https://github.com/ClickHouse/ClickHouse/issues/64552).
+The actual pinned image entrypoint was inspected for local bootstrap and bounded startup behavior.
+
+Using the gradle-test-runner skill and checked-in wrapper, ran exactly:
+
+```powershell
+$env:GRADLE_USER_HOME = 'C:\Users\m2633\.gradle'
+.\gradlew.bat test -PanalyticsPostgresIntegration=true --tests 'com.example.webanalytics.analytics.ClickHouseStorageIT' -x :event-contracts:test -x :event-collector:test -x :event-processor:test -x :load-tests:test --offline '-Dorg.gradle.java.installations.auto-download=false'
+```
+
+The existing S02 flag enables integration-tagged tests; the exact class selector runs only S03.
+No Analytics/root build script was changed. Initial run: 2 tests, 1 failure in the bootstrap-denial
+assertion because JDBC authenticates lazily after getConnection. Corrected the test to execute a
+query before asserting denial. Final run: **BUILD SUCCESSFUL in 23s; 2 tests, 0 failures, 0 errors,
+0 skipped**, confirmed by analytics-service/build/test-results/test/
+TEST-com.example.webanalytics.analytics.ClickHouseStorageIT.xml. Prepared batch inserts two rows
+with real UUID bindings, epoch zero and a nonzero millisecond event time, a distinct received_at,
+escaped/Unicode path and all other columns. Both rows are immediately visible in events_local
+after synchronous ACK without polling. The same pinned JDBC connection reports effective 0/1/0;
+the smoke/negative-privilege checks and remote bootstrap denial pass on fresh production assets.
+
+**PASS:** native PowerShell static assertions of full Processor-fixture DDL equality, XML parsing,
+rendered Compose service count/images/no host ports/health dependency; bash -n for every storage
+shell script inside the pinned image; git diff --check; final authorized-path and status review.
+Compose rendering inside the sandbox emitted a Docker config.json access warning but exited 0;
+runtime commands used host access. No warning was treated as runtime evidence.
+
+Also ran `docker compose -f compose.clickhouse-single.yaml -p sasha-s03-single up -d clickhouse-init`
+and polled its container state with a 60-second deadline: **exited/0**; clickhouse-1 was healthy.
+Then performed non-destructive teardown:
+
+```powershell
+docker compose -f compose.clickhouse-single.yaml -p sasha-s03-single down
+docker volume inspect sasha-s03-single_clickhouse-single-data sasha-s03-single_clickhouse-single-logs --format '{{.Name}}'
+```
+
+Both named volumes were retained. No down -v, prune, reset, or volume removal was used.
+
+### NOT RUN, blockers, risks, and handoff
+
+- **NOT RUN:** full Gradle suite, earlier S02 tests, existing Processor Kafka/two-shard integration
+  suite, actual deployed Processor whole-batch/offset behavior, end-to-end ingestion/API golden data,
+  outage/load experiments, S04 API, S05 2x1 and S06 replication. They are outside this S03 change;
+  the new test validates storage/JDBC bindings rather than launching the real Processor listener.
+- **No remaining environment blocker for S03.** Runtime storage/JDBC checks above actually ran.
+  Root Compose integration is still a Rinat-owned handoff: put applications on the storage network,
+  map writer/reader pairs into each application's CLICKHOUSE_USER/PASSWORD, gate startup on successful
+  clickhouse-init, keep the <=30s Processor timeout, and incorporate startup/smoke/teardown commands
+  into root README. Root currently starts only Kafka; this task did not alter it.
+- Rinat can run the exact focused command above to repeat the S03 acceptance. Running the full real
+  Processor integration suite via the workspace-required `gradlew.bat test` entry point needs an
+  owner-approved opt-in for that module's integration-tag exclusion; none was added outside scope.
+- **Compatibility/rollout risks:** standalone project networking must be integrated explicitly;
+  separate topology volumes must remain separate; CREATE IF NOT EXISTS is not migration; changed
+  credentials need coordinated restart/init; grant reconciliation belongs before ingestion; local
+  defaults are synthetic, not production security. Single coordinator/disk is a SPOF; no replication,
+  HA, physical exactly-once or disk-failure protection is claimed. Timeout may leave an unknown
+  outcome and retries may append physical duplicates.
+- **Ready for S04/S05 development:** the independently validated 1x1 schema, least-privilege service
+  access and unchanged endpoint/INSERT contract are available. S04/S05 runtime acceptance and root
+  deployment integration remain separate work; no later stage is marked completed here.

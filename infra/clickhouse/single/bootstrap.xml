@@ -1,0 +1,11 @@
+<clickhouse>
+    <users>
+        <!-- Image entrypoint creates this user; only its local bootstrap script may use it. -->
+        <analytics_bootstrap>
+            <networks replace="replace">
+                <ip>127.0.0.1</ip>
+                <ip>::1</ip>
+            </networks>
+        </analytics_bootstrap>
+    </users>
+</clickhouse>

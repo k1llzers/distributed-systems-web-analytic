@@ -1,0 +1,50 @@
+# Standalone storage project, NOT an overlay on compose.yaml. Always pass -p explicitly.
+name: web-analytics-ch-single
+services:
+  clickhouse-1:
+    image: clickhouse/clickhouse-server:25.8.33.6
+    hostname: clickhouse-1
+    environment: &credentials
+      TZ: UTC
+      CLICKHOUSE_USER: analytics_bootstrap
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_INIT_PASSWORD:-change-me-local-init}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+      CLICKHOUSE_ALWAYS_RUN_INITDB_SCRIPTS: "1"
+      CLICKHOUSE_INIT_TIMEOUT: "30"
+      CLICKHOUSE_INIT_PASSWORD: ${CLICKHOUSE_INIT_PASSWORD:-change-me-local-init}
+      CLICKHOUSE_CLUSTER_SECRET: ${CLICKHOUSE_CLUSTER_SECRET:-change-me-local-cluster}
+      CLICKHOUSE_WRITER_USER: ${CLICKHOUSE_WRITER_USER:-analytics_writer}
+      CLICKHOUSE_WRITER_PASSWORD: ${CLICKHOUSE_WRITER_PASSWORD:-change-me-local}
+      CLICKHOUSE_READER_USER: ${CLICKHOUSE_READER_USER:-analytics_reader}
+      CLICKHOUSE_READER_PASSWORD: ${CLICKHOUSE_READER_PASSWORD:-change-me-local}
+    volumes:
+      - clickhouse-single-data:/var/lib/clickhouse
+      - clickhouse-single-logs:/var/log/clickhouse-server
+      - ./infra/clickhouse/single/cluster.xml:/etc/clickhouse-server/config.d/analytics-cluster.xml:ro
+      - ./infra/clickhouse/single/bootstrap.xml:/etc/clickhouse-server/users.d/zz-bootstrap.xml:ro
+      - ./infra/clickhouse/bootstrap.sh:/docker-entrypoint-initdb.d/00-access.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "CLICKHOUSE_PASSWORD=\"$$CLICKHOUSE_INIT_PASSWORD\" clickhouse-client --host 127.0.0.1 --user analytics_init --connect_timeout 2 --receive_timeout 3 --query 'SELECT 1' >/dev/null"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+    ulimits:
+      nofile: {soft: 262144, hard: 262144}
+    stop_grace_period: 60s
+    restart: unless-stopped
+
+  clickhouse-init:
+    image: clickhouse/clickhouse-server:25.8.33.6
+    entrypoint: ["/bin/bash", "/opt/analytics/init.sh"]
+    environment: *credentials
+    volumes:
+      - ./infra/clickhouse:/opt/analytics:ro
+    depends_on:
+      clickhouse-1:
+        condition: service_healthy
+    restart: "no"
+
+volumes:
+  clickhouse-single-data:
+  clickhouse-single-logs:
