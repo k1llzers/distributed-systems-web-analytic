@@ -28,7 +28,7 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
 
     @ExceptionHandler(
         DataAccessResourceFailureException::class, QueryTimeoutException::class,
-        TransientDataAccessResourceException::class, CannotAcquireLockException::class
+        TransientDataAccessResourceException::class, CannotAcquireLockException::class, AnalyticsStorageException::class
     )
     fun unavailable(): ResponseEntity<Any> = response(503, "STORAGE_UNAVAILABLE", "Storage unavailable")
 
