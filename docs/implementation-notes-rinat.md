@@ -221,3 +221,68 @@ or measurement that was not actually run.
 - A `Content-Length` over the limit is rejected before reading; Tomcat then discards/closes the rest of the
   upload. Client sees 413 (verified with the JDK HTTP client).
 - Retries of HTTP requests are the client's job; the Collector has no local retry queue.
+
+## R05 — Event Processor and batch INSERT
+
+**Status:** done for the Processor side (branch `feature/processor`, local, based on `feature/collector`).
+**Blocked part:** the golden end-to-end test with Sasha (register → ingest → Kafka → INSERT → analytics)
+needs Sasha's storage init (S03) and Analytics API (S02/S04); none was on the remote on 2026-12-09.
+
+### Files (`event-processor/`)
+
+- `listener/EventBatchListener` — `@KafkaListener` (id `web-events-writer`, batch): decodes and validates
+  **all** records first (`KafkaEventRecords.decode`: structure, key, canonical form, timestamp vs
+  receivedAt), then one `EventRowWriter.write(batch)`; returns only after it succeeded. Failures propagate
+  (no swallow, no partial commit). An invalid record → `PoisonRecordException` (topic/partition/offset, no
+  payload) — its container-stopping handling is R06.
+- `config/KafkaListenerConfiguration` — container factory: batch listener, concurrency 1, `AckMode.BATCH`,
+  `syncCommits=true`, poll timeout 1000 ms (from `spring.kafka.listener.*`), shutdown timeout 50 s,
+  `DefaultErrorHandler` with `FixedBackOff(1000 ms, UNLIMITED)` and no recoverer → a failed batch is
+  retried whole, never skipped (R06 verifies the behaviour and adds poison handling).
+- `storage/ClickHouseEventWriter` — `INSERT INTO analytics.events (website_id, event_id, visitor_id,
+  session_id, event_type, page_path, country, device_type, event_time, received_at) VALUES (?, …)`;
+  one `executeBatch()` per poll; `setQueryTimeout(30 s)`. UUIDs bound as `java.util.UUID`, times as
+  `Instant` (driver sends `fromUnixTimestamp64Nano(…)`, i.e. epoch-based, timezone-independent).
+- `listener/ProcessorMetrics` (bean `eventProcessorMetrics`) — `processor.events.written`,
+  `processor.batch.size`, `processor.batch.duration`, `processor.write.errors`, `processor.poison.records`,
+  `processor.end_to_end.duration`.
+- `application.yaml` — consumer: earliest, auto-commit off, max.poll.records 1000, fetch.min.bytes 1,
+  fetch.max.wait 500 ms, max.poll.interval 300000; ClickHouse via Hikari (pool 2) with driver properties
+  `clickhouse_setting_async_insert=0`, `clickhouse_setting_distributed_foreground_insert=1`,
+  `clickhouse_setting_skip_unavailable_shards=0`, `socket_timeout=30000`, `retry=0`; `spring.sql.init.mode=never`;
+  readiness group `readinessState,db`.
+
+### Driver findings (clickhouse-jdbc 0.11.3 = jdbc-v2, read from its sources)
+
+- `executeBatch()` of a single-VALUES INSERT is sent as **one** `INSERT … VALUES (…),(…)` statement
+  (confirmed: number of INSERTs in `system.query_log` = number of polls).
+- Server settings are passed as `clickhouse_setting_<name>` connection properties.
+- The client retries failed requests 3× by default → disabled (`retry=0`) so the 30 s bound holds and retry
+  policy stays in the listener (whole batch, R06).
+- Strings are escaped (`\` and `'`); verified with a path containing quotes, backslash and Cyrillic.
+
+### Tests and results
+
+- `./gradlew :event-processor:test` → 7 tests, 0 failed (no Docker): `EventBatchListenerTest` (one write call
+  per poll in order, poison stops before any write with partition/offset and no payload, write failure
+  propagates, metrics) and `ProcessorWiringTest` (Spring context: container/consumer/ClickHouse settings
+  as above). It found a real bug: bean name `processorMetrics` clashed with Micrometer's CPU metrics bean
+  and the app could not start → renamed.
+- `./gradlew :event-processor:integrationTest` → 8 tests, 0 failed. `ProcessorClickHouseIT` uses apache/kafka
+  3.9.2 (topic from the init script) and **two** clickhouse-server 25.8.33.6 nodes with `analytics_cluster`
+  (2 shards) and the docs/02 DDL from test-only fixtures (`src/test/resources/clickhouse/`, marked as such):
+  - every column stored exactly (UUIDs, event type, path with `'`, `"`, `\`, Cyrillic, `ZZ`, `UNKNOWN`,
+    event_time incl. epoch 0, received_at; ms precision; `timezoneOf = UTC`); each website on one shard;
+  - 2500 records backlog → `rows=2500 batches=3 maxBatch=1000 inserts=3` (one INSERT per poll); right after
+    the offsets were committed all 2500 rows were already in the shards' local tables and
+    `system.distribution_queue` was empty (foreground distributed insert);
+  - `system.query_log`: every INSERT ran with `distributed_foreground_insert=1`; writer session settings
+    `async_insert=false`, `distributed_foreground_insert=true`, `skip_unavailable_shards=false`;
+  - readiness (incl. ClickHouse) UP.
+- Full `./gradlew clean build integrationTest` → BUILD SUCCESSFUL (150 unit + 12 integration tests).
+
+### Open items
+
+- Replace the test-only DDL/cluster fixtures with Sasha's storage init once available; agree user/role names
+  (writer user with INSERT on `events` and `events_local`).
+- Golden end-to-end and T13 (two processors) follow with R08 (Compose) and Sasha's S02–S04.

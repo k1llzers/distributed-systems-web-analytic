@@ -1,33 +1,67 @@
-# Defaults from docs/03-infrastructure.md §2; override via environment variables.
+# Defaults from docs/02 §2 and docs/03 §2; override via environment variables.
 server:
-  port: ${SERVER_PORT:8080}
+  port: ${SERVER_PORT:8080}   # Actuator only; the Processor has no business HTTP API
   shutdown: graceful
 
 spring:
   application:
     name: event-processor
   kafka:
-    # Connection and wire format (docs/01 §4). Poll/commit settings are added with the listener (R05).
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka:9092}
-    client-id: ${APP_INSTANCE_ID:processor}
+    client-id: ${webanalytics.instance-id}
     consumer:
-      group-id: ${KAFKA_GROUP_ID:web-event-processors-v1}
+      group-id: ${webanalytics.kafka.group-id}
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      max-poll-records: ${KAFKA_MAX_POLL_RECORDS:1000}
+      fetch-min-size: 1B
+      fetch-max-wait: 500ms
+      properties:
+        max.poll.interval.ms: 300000
+    listener:
+      type: batch
+      ack-mode: batch
+      concurrency: 1
+      poll-timeout: 1000ms
+  sql:
+    init:
+      mode: never   # the Processor never creates or changes tables
   datasource:
+    # Coordinator endpoint; writes go to the Distributed table (docs/02 §4).
     url: ${CLICKHOUSE_URL:jdbc:clickhouse://clickhouse-1:8123/analytics}
     username: ${CLICKHOUSE_USER:default}
     password: ${CLICKHOUSE_PASSWORD:}
+    driver-class-name: com.clickhouse.jdbc.Driver
+    hikari:
+      pool-name: clickhouse
+      # One listener thread + health checks.
+      maximum-pool-size: 2
+      minimum-idle: 1
+      connection-timeout: 5000
+      data-source-properties:
+        # Effective INSERT semantics (verified in ProcessorClickHouseIT via system.query_log).
+        clickhouse_setting_async_insert: 0
+        clickhouse_setting_distributed_foreground_insert: 1
+        clickhouse_setting_skip_unavailable_shards: 0
+        # Bounded I/O; the listener retries the whole batch, so no hidden client-level retries.
+        socket_timeout: ${CLICKHOUSE_INSERT_TIMEOUT_MS:30000}
+        connection_timeout: 5000
+        retry: 0
 
 webanalytics:
   instance-id: ${APP_INSTANCE_ID:processor}
   kafka:
     topic: ${KAFKA_TOPIC:web-events.v1}
     group-id: ${KAFKA_GROUP_ID:web-event-processors-v1}
-    max-poll-records: ${KAFKA_MAX_POLL_RECORDS:1000}
-    retry-backoff-ms: ${KAFKA_RETRY_BACKOFF_MS:1000}
+    retry-backoff: ${KAFKA_RETRY_BACKOFF_MS:1000}ms
   clickhouse:
-    insert-timeout-ms: ${CLICKHOUSE_INSERT_TIMEOUT_MS:30000}
+    table: analytics.events
+    insert-timeout: ${CLICKHOUSE_INSERT_TIMEOUT_MS:30000}ms
+  processor:
+    auto-startup: true
+    shutdown-timeout: 50s   # Compose stop_grace_period is 60 s
 
 management:
   endpoints:
@@ -38,6 +72,11 @@ management:
     health:
       probes:
         enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+        liveness:
+          include: livenessState
   metrics:
     tags:
-      instance: ${APP_INSTANCE_ID:processor}
+      instance: ${webanalytics.instance-id}
