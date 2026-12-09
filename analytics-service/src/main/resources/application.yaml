@@ -1,0 +1,33 @@
+# Scaffolding only; owned by Sasha. Defaults from docs/03-infrastructure.md §2.
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+spring:
+  application:
+    name: analytics-service
+  datasource:
+    url: ${POSTGRES_URL:jdbc:postgresql://postgres:5432/webanalytics}
+    username: ${POSTGRES_USER:webanalytics}
+    password: ${POSTGRES_PASSWORD:}
+
+webanalytics:
+  instance-id: ${APP_INSTANCE_ID:analytics}
+  clickhouse:
+    url: ${CLICKHOUSE_URL:jdbc:clickhouse://clickhouse-1:8123/analytics}
+    user: ${CLICKHOUSE_USER:default}
+    password: ${CLICKHOUSE_PASSWORD:}
+    query-timeout-ms: ${CLICKHOUSE_QUERY_TIMEOUT_MS:10000}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      instance: ${APP_INSTANCE_ID:analytics}

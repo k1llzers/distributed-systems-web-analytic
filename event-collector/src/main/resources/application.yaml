@@ -1,0 +1,36 @@
+# Defaults from docs/03-infrastructure.md §2; override via environment variables.
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+spring:
+  application:
+    name: event-collector
+  kafka:
+    # Connection and wire format (docs/01 §4). Reliability settings are added with the producer (R04).
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka:9092}
+    client-id: ${APP_INSTANCE_ID:collector}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
+
+webanalytics:
+  instance-id: ${APP_INSTANCE_ID:collector}
+  kafka:
+    topic: ${KAFKA_TOPIC:web-events.v1}
+  collector:
+    max-body-bytes: ${COLLECTOR_MAX_BODY_BYTES:16384}
+    send-timeout-ms: ${COLLECTOR_SEND_TIMEOUT_MS:6000}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      instance: ${APP_INSTANCE_ID:collector}
