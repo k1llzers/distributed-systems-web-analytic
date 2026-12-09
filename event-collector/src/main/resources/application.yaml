@@ -1,18 +1,38 @@
-# Defaults from docs/03-infrastructure.md §2; override via environment variables.
+# Defaults from docs/02 §1 and docs/03 §2; override via environment variables.
 server:
   port: ${SERVER_PORT:8080}
   shutdown: graceful
+  tomcat:
+    # Bounded worker pool: each request blocks up to ~8 s waiting for the Kafka ACK.
+    threads:
+      max: ${COLLECTOR_HTTP_MAX_THREADS:200}
+      min-spare: 20
+    accept-count: ${COLLECTOR_HTTP_ACCEPT_COUNT:100}
+    max-connections: ${COLLECTOR_HTTP_MAX_CONNECTIONS:2000}
+    connection-timeout: 5s
 
 spring:
   application:
     name: event-collector
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
   kafka:
-    # Connection and wire format (docs/01 §4). Reliability settings are added with the producer (R04).
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka:9092}
-    client-id: ${APP_INSTANCE_ID:collector}
+    client-id: ${webanalytics.instance-id}
     producer:
+      # Wire format (docs/01 §4): String key "<websiteId>:<visitorId>", IngestedEvent bytes.
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
+      # Reliability (docs/02 §1). One shared producer per instance (KafkaTemplate).
+      acks: all
+      compression-type: lz4
+      properties:
+        enable.idempotence: true
+        max.in.flight.requests.per.connection: 5
+        delivery.timeout.ms: 5000
+        request.timeout.ms: 3000
+        max.block.ms: 2000
+        linger.ms: 5
 
 webanalytics:
   instance-id: ${APP_INSTANCE_ID:collector}
@@ -20,7 +40,8 @@ webanalytics:
     topic: ${KAFKA_TOPIC:web-events.v1}
   collector:
     max-body-bytes: ${COLLECTOR_MAX_BODY_BYTES:16384}
-    send-timeout-ms: ${COLLECTOR_SEND_TIMEOUT_MS:6000}
+    send-timeout: ${COLLECTOR_SEND_TIMEOUT_MS:6000}ms
+    readiness-timeout: ${COLLECTOR_READINESS_TIMEOUT_MS:1500}ms
 
 management:
   endpoints:
@@ -31,6 +52,18 @@ management:
     health:
       probes:
         enabled: true
+      group:
+        # Readiness = Spring readiness state + bounded Kafka metadata check (HAProxy probe).
+        readiness:
+          include: readinessState,kafka
+        liveness:
+          include: livenessState
+  health:
+    defaults:
+      enabled: true
   metrics:
     tags:
-      instance: ${APP_INSTANCE_ID:collector}
+      instance: ${webanalytics.instance-id}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
