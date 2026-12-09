@@ -1,0 +1,27 @@
+<!-- Test-only copy of the docs/02 §4 cluster: 2 shards, 1 replica each, no Keeper. -->
+<clickhouse>
+    <remote_servers>
+        <analytics_cluster>
+            <shard>
+                <weight>1</weight>
+                <internal_replication>false</internal_replication>
+                <replica>
+                    <host>clickhouse-1</host>
+                    <port>9000</port>
+                    <user>it_user</user>
+                    <password>it_password</password>
+                </replica>
+            </shard>
+            <shard>
+                <weight>1</weight>
+                <internal_replication>false</internal_replication>
+                <replica>
+                    <host>clickhouse-2</host>
+                    <port>9000</port>
+                    <user>it_user</user>
+                    <password>it_password</password>
+                </replica>
+            </shard>
+        </analytics_cluster>
+    </remote_servers>
+</clickhouse>

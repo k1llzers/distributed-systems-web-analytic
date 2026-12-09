@@ -31,6 +31,7 @@ Java 21 (Kotlin in `analytics-service`), Spring Boot 3.5, Gradle Kotlin DSL.
 ./gradlew integrationTest      # tests tagged "integration": real Kafka/ClickHouse/PostgreSQL via Docker
 ./gradlew :event-processor:integrationTest --tests '*KafkaTopicContractIT'   # Kafka topic contract (R03)
 ./gradlew :event-collector:integrationTest     # Collector against a real broker (T03/T04/T05)
+./gradlew :event-processor:integrationTest     # Kafka topic contract + Processor → 2-shard ClickHouse
 ./gradlew :event-collector:bootRun
 ```
 
@@ -45,6 +46,15 @@ metadata check; 503 when Kafka is unreachable), `/actuator/prometheus`.
 
 Running it on the host against the Compose Kafka is not possible (Kafka has no host listener);
 the Collector container is added to Compose in R08. Tests cover it with Testcontainers.
+
+## Event Processor
+
+Kafka batch listener (group `web-event-processors-v1`, one listener thread per instance): one poll
+(≤ `KAFKA_MAX_POLL_RECORDS`, default 1000) → validate all records → one synchronous JDBC batch INSERT into
+`analytics.events` (`async_insert=0`, `distributed_foreground_insert=1`, `skip_unavailable_shards=0`) →
+offsets committed synchronously only after the INSERT succeeded. Failed batches are retried as a whole
+(fixed 1 s backoff, never skipped). The Processor never creates tables: the ClickHouse schema comes from the
+storage init (owned by the analytics/storage part). Actuator readiness includes ClickHouse (`db`).
 
 ## Local environment (Docker Compose)
 
