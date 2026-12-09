@@ -52,7 +52,7 @@
 
 ## ADR-13. Single-node Kafka, PostgreSQL; CH shards без replication
 
-**Рішення:** одна копія даних у кожному shard, single broker RF=1, single PG, single HAProxy та CH coordinator. **Перевага:** менше інфраструктурних компонентів і RAM, простий Compose. **Ціна:** SPOFs, втрата диска може означати data loss; sharding не дає failover. **Альтернатива:** replicated Kafka brokers, PostgreSQL replica, ReplicatedMergeTree + Keeper. Не тестуємо replication і не заявляємо HA; додати після MVP, якщо викладач вимагає покриття цієї теми.
+**Рішення для baseline 2×1 та контрольного 1×1:** одна копія даних у кожному shard, MergeTree без Keeper, single broker RF=1, single PG, single HAProxy та CH coordinator. **Перевага:** менше інфраструктурних компонентів і RAM, простий Compose. **Ціна:** SPOFs, втрата диска може означати data loss; sharding не дає failover. **Альтернатива:** replicated Kafka brokers, PostgreSQL replica, ReplicatedMergeTree + Keeper. У baseline replication не тестуємо і HA не заявляємо. Погоджене v2 розширення — окремий обов'язковий 1×2 experiment за ADR-19; воно не змінює default baseline і не реплікує Kafka/PostgreSQL.
 
 ## ADR-14. Точні часові межі та client-provided sessions
 
@@ -79,6 +79,16 @@
 
 **Перевірка:** E4/E5/E7 оцінюють обрану ClickHouse topology; не є benchmark ClickHouse vs Druid/DuckDB. Порівняння технологій тут якісне, не заявляємо виміряну перевагу. PostgreSQL для website metadata залишається без змін (ADR-06).
 
+## ADR-19. Окремий обов'язковий replication experiment v2 (1×2)
+
+**Рішення:** зберегти baseline 2×1 і локальний/контрольний 1×1; додати окремий 1×2 profile із ReplicatedMergeTree та одним ClickHouse Keeper (S06), ізольованими fresh volumes і незмінним integration contract 02 §4. У replicated shard `internal_replication=true`: Distributed layer пише одній доступній репліці, а ReplicatedMergeTree реплікує асинхронно. Один shard id/path, різні replica IDs; не робити подвійний INSERT.
+
+**Гарантії:** synchronous INSERT (`async_insert=0`, `distributed_foreground_insert=1`, `skip_unavailable_shards=0`) не означає ACK двох реплік. Основний experiment — `insert_quorum=0` (перевірити effective setting), без обов'язкового quorum=2; convergence/lag перевіряються bounded polling та oracle після drain. Можлива block deduplication не є physical exactly-once: identity залишається `(website_id,event_id)`, immutable payload, logical counts через exact distinct. Відмова репліки не дає права на silent skip або commit failed batch.
+
+**Перевага:** окремо досліджуємо replication/recovery, не змішуючи їх із sharding. **Ціна:** додаткова копія, ресурси та coordination; replication lag, ризик втрати ще не реплікованих даних, coordinator `clickhouse-1` та single Keeper — SPOF. Пряме читання surviving replica не є automatic JDBC/API failover. Production HA, strong consistency та zero data loss не заявляються. Quorum=2 знижує write availability при відмові однієї з двох реплік і є лише optional comparison. 2×2 — тільки stretch після 1×2, не реалізація S01 і не acceptance requirement.
+
+**Ownership/перевірка:** Саша — storage definitions і S06/S10, Рінат — root Compose integration та writer/retry/offsets. T19–T22/E8 фіксують фактичну поведінку реплік, coordinator і Keeper; у S01 ці тести NOT RUN, інфраструктура не створюється. PostgreSQL/Kafka/HAProxy topology незмінні.
+
 ## Межі гарантій (коротко)
 
 | Властивість | Baseline |
@@ -93,6 +103,8 @@
 | Replication / HA | Не реалізовано |
 | Security | Local demo only, без auth та tenant isolation |
 | Performance | Вимірюється, цільовий RPS не гарантується |
+
+Таблиця описує baseline. Для v2 1×2 replication є окремою обов'язковою вимогою ADR-19, а не твердженням про вже реалізовану HA; стан реалізації та NOT RUN — в implementation-notes-sasha.md.
 
 ## Технічні довідки для реалізації
 

@@ -2,7 +2,7 @@
 
 ## 1. Docker Compose
 
-Один Docker network. Docker Compose default запускає:
+Один Docker network. Цільовий Docker Compose default baseline 2×1 має запускати наведені компоненти; це вимоги до завершеної реалізації, а не твердження про поточний root Compose (стан S01 описано в implementation notes):
 
 | Service name | Кількість | Container port | Host port |
 |---|---:|---:|---:|
@@ -32,13 +32,18 @@ Host port bindings лише `127.0.0.1`. Для Gatling на host достатн
 
 Kafka: KRaft single node; broker/controller listeners та advertised listener для внутрішньої мережі; offsets topic replication factor 1; auto.create.topics.enable=false. Persistent volume. Init service очікує Kafka healthcheck та явно створює `web-events.v1` (6 partitions, RF1, retention.ms=259200000). Не використовувати fixed sleep для readiness. На старті перевірити фактичні параметри topic; якщо не збігаються, fail з поясненням.
 
-ClickHouse: окремий volume на кожен shard. `remote_servers/analytics_cluster` містить два shard blocks, по одному replica host `clickhouse-1`/`clickhouse-2` з port 9000, weight 1, internal_replication=false. Ініціалізувати таблиці на обох вузлах, перевірити `system.clusters` та `system.tables`. Для single-shard override прибрати другий вузол з cluster config і init targets; `analytics.events` зберігає те саме ім'я. Postgres має власний volume, Flyway migration на старті Analytics API. Усі startup dependencies через healthchecks/one-shot completion, не просто container running.
+ClickHouse baseline 2×1: окремий volume на кожен shard. `remote_servers/analytics_cluster` містить два shard blocks, по одному replica host `clickhouse-1`/`clickhouse-2` з port 9000, weight 1, internal_replication=false; MergeTree, без Keeper. Ініціалізувати таблиці на обох вузлах, перевірити `system.clusters` та `system.tables`. Для локального/контрольного 1×1 override прибрати другий вузол з cluster config і init targets; `analytics.events` зберігає те саме ім'я. Postgres має власний volume, Flyway migration на старті Analytics API. Усі startup dependencies через healthchecks/one-shot completion, не просто container running.
 
 ### Альтернативні конфігурації
 
 - `compose.single.yaml`: один Collector та один Processor (прибрати другі інстанси, змінити HAProxy backend і Prometheus targets). Бази незмінні. Реалізувати через Compose overrides або окремі profiles з еквівалентними документованими командами; не залишати посилання на неіснуючий DNS host.
 - `compose.clickhouse-single.yaml`: один ClickHouse shard. Окремий Compose project name і fresh data volumes; не переносити фізичні volumes між топологіями.
+- `compose.clickhouse-replicated.yaml` або еквівалентний окремий profile (обов'язковий v2, реалізація S06): 1×2, `clickhouse-1`/`clickhouse-2` як дві репліки одного shard, `clickhouse-keeper` як єдиний Keeper. Один shard block з двома replica hosts, port 9000, `internal_replication=true`; ReplicatedMergeTree для events_local, той самий Distributed/INSERT contract (02 §4). Однаковий shard macro/Keeper path, різні replica macros; окремий persistent volume на кожен сервер і Keeper, окремий project name/fresh volumes. Init очікує readiness Keeper і обох серверів та успішно завершується до готовності застосунків. Не накладати цей профіль на дані baseline і не запускати зайві baseline shards.
+- 1×2: replication asynchronous, `insert_quorum=0` для основного експерименту (перевірити effective setting), quorum=2 не обов'язковий. Foreground Distributed INSERT підтверджує запис на обрану репліку shard; дані можуть з'явитися на другій пізніше. Потрібні bounded convergence checks через `system.replicas`/`system.replication_queue`, без fixed sleep. Один coordinator endpoint та один Keeper залишаються SPOF; production HA не заявляється.
+- 2×2 — лише stretch goal після успішного 1×2, не вимога baseline/v2 acceptance і не реалізується в S01.
 - Можливість незалежного запуску 1/2 Collector та Processor для експериментів через документовані overrides/env, не лише simultaneous scaling. Якщо масштабувати вище 6 processor listener threads, зайві consumers простоюватимуть через 6 partitions.
+
+Саша готує storage DDL/config/init та окремі overlays; Рінат підключає їх до root Compose і веде README, root Gradle/version catalog та `.env.example`. Незмінні назви/endpoint не потребують іншого JDBC writer для replicated profile. У S01 визначено лише контракт; точні runnable startup commands додаються після перевіреної реалізації відповідного профілю.
 
 ### Команди, які має підтримувати README
 
@@ -80,7 +85,7 @@ docker compose down -v
 | CLICKHOUSE_QUERY_TIMEOUT_MS | 10000 (server-side) |
 | APP_INSTANCE_ID | collector-1 / processor-1 / analytics etc. |
 
-ClickHouse JDBC settings/parameter naming depends on selected pinned driver; use supported configuration and validate with actual integration tests. Separate profiles for application test, local and compose. No external network integrations. All services UTC (JVM and database sessions). Configure logs via stdout.
+Pinned ClickHouse JDBC 0.11.3: використовувати connection properties `clickhouse_setting_async_insert=0`, `clickhouse_setting_distributed_foreground_insert=1`, `clickhouse_setting_skip_unavailable_shards=0`, `retry=0`, `socket_timeout=30000`, `connection_timeout=5000`; перевіряти effective settings у реальних integration tests (02 §4). `.env.example` задає `CLICKHOUSE_WRITER_USER/PASSWORD` і `CLICKHOUSE_READER_USER/PASSWORD`; Compose має передавати відповідну пару як `CLICKHOUSE_USER/PASSWORD` кожному застосунку. Наявний Processor default user `default` не є затвердженим service-role deployment. Pins і статус перевірки image versions див. implementation-notes-sasha.md. Separate profiles for application test, local and compose. No external network integrations. All services UTC (JVM and database sessions). Configure logs via stdout.
 
 ## 3. Health and metrics
 
@@ -119,5 +124,8 @@ Use Spring HTTP server request metrics for RPS and status/p95/p99; configure his
 | PostgreSQL unavailable | Website and Analytics endpoints 503; Collector/Processor continue |
 | Kafka disk loss / retention expiry | Accepted records may be lost; baseline does not guarantee recovery |
 | Coordinator clickhouse-1 unavailable | All CH access via that endpoint fails; no automatic failover in MVP |
+| 1×2: non-coordinator replica unavailable | Coordinator може продовжувати read/write за доступного Keeper і придатного стану репліки; без quorum=2 не вимагається ACK двох копій. Перевірити фактичну поведінку, після restart — catch-up та oracle на обох репліках |
+| 1×2: coordinator unavailable | JDBC/API шлях до CH недоступний; прямий SELECT на surviving replica — окрема демонстрація, не automatic API failover; replica може відставати |
+| 1×2: single Keeper unavailable | Coordination недоступна; replicated writes можуть відхилятися / tables стати read-only після втрати session; доступність читання перевіряти окремо. Не гарантувати write availability або production HA |
 
 A single-host Compose setup tests process failures, not independent machine or zone failures. Disk-full, power-loss, disaster recovery, network partition consistency protocols are not implemented.
