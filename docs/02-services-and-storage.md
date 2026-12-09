@@ -37,7 +37,7 @@ ID та created_at формує application. INSERT і обробка unique vio
 
 ## 4. ClickHouse (OLAP)
 
-Два шарди, один сервер на шард, без ClickHouse Keeper і реплікації. У кожному вузлі створити однакову базу та локальну таблицю. Схема має встановлюватися idempotent init job після готовності обох вузлів, а не при старті кожного сервісу. Координатор `clickhouse-1` для читання та запису через Distributed table. На кожному вузлі однаковий cluster config `analytics_cluster` з 2 рівноважними shards. Приклад SQL:
+Default baseline 2×1: два шарди, один сервер на шард, без ClickHouse Keeper і реплікації. Контрольний/локальний профіль 1×1 має один shard без реплікації. У кожному вузлі створити однакову базу та локальну таблицю. Схема має встановлюватися idempotent init job після готовності всіх потрібних вузлів, а не при старті кожного сервісу. Координатор `clickhouse-1` для читання та запису через Distributed table. У baseline на кожному вузлі однаковий cluster config `analytics_cluster` з 2 рівноважними shards. Приклад SQL для нереплікованих профілів:
 
 ```sql
 CREATE DATABASE IF NOT EXISTS analytics;
@@ -62,11 +62,45 @@ ENGINE = Distributed(analytics_cluster, analytics, events_local,
 SETTINGS skip_unavailable_shards = 0;
 ```
 
-Створювати DDL локально на обох вузлах (init script invokes both endpoints); не використовувати ON CLUSTER DDL, який потребує Keeper. У single-shard режимі той самий DDL і logical table name, cluster config лише з одним shard. Не змінювати shard count для існуючих даних: окреме fresh environment для кожної топології. Monthly partition — механізм локального зберігання, не distributed sharding. `ORDER BY` не є uniqueness constraint. Точні повтори зберігаються фізично, TTL даних у ClickHouse не налаштовувати в MVP; очищення через документоване скидання тестових volumes. JDBC prepared batch з explicit column list; test mapping UUID і DateTime64 UTC з реальним драйвером. При потребі використовувати документовані casts/epoch millis mapping, не locale-dependent timestamp strings.
+Створювати DDL локально на всіх вузлах (init script invokes each endpoint); не використовувати ON CLUSTER DDL. У 1×1 той самий DDL і logical table name, cluster config лише з одним shard. Не змінювати shard count або engine для існуючих даних: окреме fresh environment для кожної топології. Monthly partition — механізм локального зберігання, не distributed sharding. `ORDER BY` не є uniqueness constraint. Physical duplicates дозволені; TTL даних у ClickHouse не налаштовувати в MVP; очищення через документоване скидання тестових volumes.
+
+### Незмінний integration contract з event-processor
+
+У всіх профілях database `analytics`, cluster `analytics_cluster`, write/read table `analytics.events` (Distributed), local table `analytics.events_local`. Endpoint: `CLICKHOUSE_URL=jdbc:clickhouse://clickhouse-1:8123/analytics` (JDBC HTTP, лише внутрішня мережа). Точний prepared INSERT:
+
+```sql
+INSERT INTO analytics.events
+    (website_id, event_id, visitor_id, session_id, event_type,
+     page_path, country, device_type, event_time, received_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+```
+
+| Позиція | Колонка | ClickHouse type | JDBC binding на pinned 0.11.3 |
+|---|---|---|---|
+| 1 | website_id | UUID | java.util.UUID, setObject |
+| 2 | event_id | UUID | java.util.UUID, setObject |
+| 3 | visitor_id | UUID | java.util.UUID, setObject |
+| 4 | session_id | UUID | java.util.UUID, setObject |
+| 5 | event_type | LowCardinality(String) | enum name, setString |
+| 6 | page_path | String | setString |
+| 7 | country | LowCardinality(String) | setString, default ZZ |
+| 8 | device_type | LowCardinality(String) | enum name, setString, default UNKNOWN |
+| 9 | event_time | DateTime64(3, 'UTC') | Instant.ofEpochMilli(event.timestamp_ms), setObject |
+| 10 | received_at | DateTime64(3, 'UTC') | Instant.ofEpochMilli(received_at_ms), setObject |
+
+Один poll → один `executeBatch()`; серверні settings `async_insert=0`, `distributed_foreground_insert=1`, `skip_unavailable_shards=0`. Для JDBC 0.11.3 connection properties: `clickhouse_setting_async_insert=0`, `clickhouse_setting_distributed_foreground_insert=1`, `clickhouse_setting_skip_unavailable_shards=0`; `retry=0`, `socket_timeout=30000`, `connection_timeout=5000`, query timeout 30s. Не використовувати locale-dependent timestamp strings. Межі та effective settings перевіряються реальним integration test (наявний ProcessorClickHouseIT — test-only fixtures; service-role/init перевірка залишається S03).
+
+Identity = `(website_id,event_id)`. Незмінні logical payload та event_time при retry; `received_at` може відрізнятися між HTTP retries. Append-only storage не гарантує physical exactly-once, навіть якщо ReplicatedMergeTree дедуплікує деякі повторні blocks. HTTP 202 означає Kafka ACK; offset commit — лише після synchronous success всього batch. Timeout/network error має unknown outcome; частковий запис можливий, повторюється весь batch без commit. Недоступний target shard, Keeper/replica errors, auth/grant, missing table/schema/type mismatch — видимі write failures, без silent skip; конфігураційні помилки потребують виправлення оператором. Analytics при storage outage/query timeout повертає 503 STORAGE_UNAVAILABLE, без partial 200 (01 §6).
+
+### Обов'язковий v2 replication experiment 1×2
+
+Один shard, дві репліки `clickhouse-1`/`clickhouse-2`, один ClickHouse Keeper. `events_local` використовує ReplicatedMergeTree зі спільним Keeper path для shard і різними replica IDs (наприклад, `ReplicatedMergeTree('/clickhouse/tables/{shard}/analytics/events_local', '{replica}')`). Partition/sorting key, усі колонки, Distributed table та INSERT contract вище незмінні. DDL застосовується локально на обох репліках після readiness Keeper і серверів; це специфікація для S06, не створена інфраструктура S01.
+
+Для replicated shard встановити `internal_replication=true`: Distributed forwarding пише в одну доступну репліку, ReplicatedMergeTree асинхронно реплікує дані. Не виконувати подвійний INSERT у дві репліки. `async_insert=0` і foreground forwarding не роблять replication синхронною. Базовий replication experiment використовує `insert_quorum=0` (quorum вимкнений), без обов'язкового quorum=2; зафіксувати effective setting у S06. Quorum=2 — лише окремий optional comparison. Успішний INSERT не гарантує наявності даних на обох репліках; перевіряти convergence bounded polling та oracle на кожній репліці після drain. Coordinator `clickhouse-1` і single Keeper є SPOF; автоматичного JDBC failover і production HA немає. 2×2 — лише stretch goal, не реалізовується в S01 і не є умовою baseline/v2 acceptance.
 
 ### Права доступу
 
-Processor: INSERT у distributed/local event tables (local permission потрібний для distributed forwarding залежно від configured cluster credentials). Analytics: SELECT у distributed/local event tables. Окремий init/admin user для DDL; remote cluster credentials налаштовуються в ClickHouse config. Якщо для локального прототипу використано спільний service user, явно зафіксувати відхилення; код Analytics не виконує INSERT. Не публікувати бази у зовнішню мережу.
+Processor user `analytics_writer`: INSERT на `analytics.events` і `analytics.events_local` (local permission потрібний для distributed forwarding залежно від configured cluster credentials). Analytics user `analytics_reader`: SELECT на обох таблицях. Окремий init/admin user для DDL; remote cluster credentials налаштовуються в ClickHouse config з відповідними INSERT/SELECT grants. Паролі через env; імена відповідають `.env.example`, фактичні grants перевіряються в S03/S06. Якщо для локального прототипу використано спільний service user, явно зафіксувати відхилення; код Analytics не виконує INSERT. Не публікувати бази у зовнішню мережу.
 
 ## 5. Analytics Service
 

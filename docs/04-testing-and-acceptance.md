@@ -24,10 +24,16 @@ JUnit 5, Kotlin test/AssertJ, Testcontainers або окремий ізольо�
 | T16 | Invalid direct Kafka record | Listener не пропускає record; readiness false; offset не комітиться за проблемним batch |
 | T17 | HAProxy балансування, stop/recreate Collector | Обидва ready instances отримують трафік; після health-check convergence трафік лише до healthy backend; після recreate знову до обох без restart HAProxy |
 | T18 | Усі Collector not ready / failure during POST | Немає fake 202; 503/502/504 або network error; HAProxy не повторює POST; явний client retry того самого eventId не подвоює logical analytics |
+| T19 (v2 1×2) | Replication init, schema/settings, convergence | ReplicatedMergeTree; однаковий shard/path, різні replica IDs; internal_replication=true; async_insert=0, distributed_foreground_insert=1, skip_unavailable_shards=0, effective insert_quorum=0; після drain і bounded polling logical IDs/analytics збігаються з oracle на кожній репліці |
+| T20 (v2 1×2) | Stop/restart non-coordinator replica | Записати фактичну read/write availability та lag; за здорового coordinator/Keeper без quorum=2 перевірити продовження роботи; після recovery bounded catch-up і повнота accepted IDs на обох репліках, physical duplicates окремо |
+| T21 (v2 1×2) | Stop coordinator clickhouse-1 | Поточний JDBC endpoint недоступний, немає fake storage success/commit або partial 200; прямий SELECT surviving replica перевіряється окремо, без заяви про automatic API failover; після recovery drain/convergence та oracle |
+| T22 (v2 1×2) | Stop/restart single Keeper | Зафіксувати поведінку writes, replica state/session/read-only і читання; можливі write errors без commit, bounded recovery і oracle; це перевірка SPOF, не доказ HA |
 
 Для T17 перевірити per-instance accepted counters або HAProxy access logs; не вимагати точного 50/50 для короткого run. Після stop/recreate чекати convergence через bounded polling (deadline 30s у локальному середовищі), а не вимагати відсутності in-flight errors. Для T18 перевірити `retries 0` у фактичній конфігурації та fault test із POST, що переривається після передавання backend; не вважати кожен network timeout доказом відсутності запису.
 
 Для T12 дозволено test-only latch/fault injection між INSERT і listener return з примусовим stop/kill; production path не містить fault endpoint. Test-only fixture не активувати в default Compose. Перевіряти raw row count і logical distinct окремо. Для T15 обрати конкретний сайт, що маршрутизується на недоступний shard, або batch на обидва shards. Якщо оптимізатор виключає недоступний нерелевантний shard, повний коректний результат допустимий.
+
+T01–T18 залишаються baseline acceptance. Golden dataset/storage correctness повторити на 1×1 та 2×1; T14/T15 стосуються двох нереплікованих shards. T19–T22 — додатковий обов'язковий v2 replication profile 1×2; 2×2 не потрібний. В усіх профілях перевіряти незмінний INSERT/schema/endpoint contract 02 §4. Для 1×2 не очікувати миттєвої видимості на обох репліках після synchronous ACK: зупинити ingestion, дочекатися committed lag=0, потім bounded polling convergence з явним deadline (початково 60s), snapshots `system.replicas` і `system.replication_queue`, timestamps/lag та oracle per replica. При timeout показати стан і позначити failure; не підміняти convergence довільним sleep. Не сумувати physical copies двох реплік як різні logical events і не вимагати однакового raw count при retries.
 
 ### Golden dataset
 
@@ -73,8 +79,11 @@ Baseline data distribution: 100 sites, 1000 visitors per site, 20 page paths, ~9
 | E5 | Sharding | 1 vs 2 CH shards, uniform then skewed data | insert rate, per-shard rows/resources, query latency |
 | E6 | Failure recovery | pause/stop processors for 30s or temporarily stop CH; resume | backlog, recovery time, accepted logical event completeness |
 | E7 | Analytics under ingestion | queries alone vs same queries during ingestion | p95/p99 query latency, ingestion impact |
+| E8 (v2, обов'язковий) | Replication | 1×1 vs 1×2, same logical dataset; T19–T22 | write throughput, query latency, CPU/RAM/disk, replication lag/convergence, replica recovery, oracle та coordinator/Keeper SPOF evidence |
 
 E1–E4, E6 та correctness — основні експерименти. E5 — обов'язкова перевірка two-shard correctness, повний performance comparison за можливості; E7 — після основного набору. PostgreSQL vs ClickHouse на однаковому event dataset не входить у MVP: PostgreSQL не має event table. Можна додати окремий offline benchmark після виконання P0, не змінюючи runtime architecture.
+
+У v2 додатково обов'язковий E8 (S06/S10): окремі project names/fresh volumes, зафіксовані versions і effective insert_quorum, однаковий workload для 1×1/1×2. Порівняння quorum=2 та 2×2 — лише stretch; не блокують baseline і не замінюють 1×2. Single-host contention, asynchronous replication, single coordinator та single Keeper явно вказуються у висновках; production HA і zero data loss не заявляються.
 
 ### Методика
 
@@ -121,6 +130,7 @@ Sustainable throughput — observed accepted rate, при якому committed l
 - [ ] 202 лише після Kafka ACK; commit лише після storage success; retry/failure tests пройдені.
 - [ ] Дублікати не спотворюють logical analytics на golden dataset.
 - [ ] 1/2 Collector, 1/2 Processor та one/two-shard configurations перевірені.
+- [ ] v2 окремо: 1×2 ReplicatedMergeTree + Keeper, T19–T22 та E8 з реальними evidence; lag/convergence/recovery, coordinator/Keeper SPOF, без обов'язкового quorum=2. 2×2 не є критерієм готовності.
 - [ ] Metrics dashboard і достатні дані для основних експериментів.
 - [ ] Задокументовані реальні результати, bottlenecks, обмеження, невиконані тести та внесок кожного.
 - [ ] README містить точні відтворювані команди; spec deviations зафіксовані.
