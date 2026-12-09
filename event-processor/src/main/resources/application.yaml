@@ -46,6 +46,8 @@ spring:
         clickhouse_setting_distributed_foreground_insert: 1
         clickhouse_setting_skip_unavailable_shards: 0
         # Bounded I/O; the listener retries the whole batch, so no hidden client-level retries.
+        # NOTE: with HikariCP this alone does not bound requests (pool restores the driver's network timeout to 0);
+        # ClickHouseEventWriter sets Connection#setNetworkTimeout(insert-timeout) on every INSERT.
         socket_timeout: ${CLICKHOUSE_INSERT_TIMEOUT_MS:30000}
         connection_timeout: 5000
         retry: 0
@@ -74,7 +76,8 @@ management:
         enabled: true
       group:
         readiness:
-          include: readinessState,db
+          # db = ClickHouse coordinator; eventListener = Kafka listener consuming (DOWN after an invalid record).
+          include: readinessState,db,eventListener
         liveness:
           include: livenessState
   metrics:

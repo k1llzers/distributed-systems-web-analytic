@@ -1,22 +1,22 @@
 package com.example.webanalytics.processor;
 
+import static com.example.webanalytics.processor.ItSupport.CH_PASSWORD;
+import static com.example.webanalytics.processor.ItSupport.CH_USER;
+import static com.example.webanalytics.processor.ItSupport.count;
+import static com.example.webanalytics.processor.ItSupport.execute;
+import static com.example.webanalytics.processor.ItSupport.jdbcUrl;
+import static com.example.webanalytics.processor.ItSupport.text;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.example.webanalytics.contracts.KafkaEventRecords;
 import com.example.webanalytics.contracts.proto.IngestedEvent;
 import com.example.webanalytics.contracts.proto.WebEvent;
 import com.example.webanalytics.processor.config.KafkaListenerConfiguration;
 import io.micrometer.core.instrument.DistributionSummary;
 import io.micrometer.core.instrument.MeterRegistry;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.sql.Statement;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -27,32 +27,24 @@ import java.util.function.BooleanSupplier;
 import javax.sql.DataSource;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.AdminClientConfig;
-import org.apache.kafka.clients.admin.OffsetSpec;
-import org.apache.kafka.clients.consumer.OffsetAndMetadata;
-import org.apache.kafka.clients.producer.KafkaProducer;
-import org.apache.kafka.clients.producer.ProducerConfig;
-import org.apache.kafka.clients.producer.ProducerRecord;
-import org.apache.kafka.common.TopicPartition;
-import org.apache.kafka.common.serialization.ByteArraySerializer;
-import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.actuate.health.HealthEndpoint;
+import org.springframework.boot.actuate.health.Status;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.kafka.listener.MessageListenerContainer;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.Container.ExecResult;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
-import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.kafka.KafkaContainer;
-import org.testcontainers.utility.MountableFile;
 
 /**
  * R05 against real infrastructure: pinned Kafka (topic from the real init script) and a 2-shard
@@ -63,31 +55,19 @@ import org.testcontainers.utility.MountableFile;
 @Tag("integration")
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class ProcessorClickHouseIT {
-
-    private static final String TOPIC = "web-events.v1";
-    private static final String GROUP = "web-event-processors-v1";
-    private static final String CH_IMAGE = System.getProperty("webanalytics.clickhouseImage",
-            "clickhouse/clickhouse-server:25.8.33.6");
-    private static final String CH_USER = "it_user";
-    private static final String CH_PASSWORD = "it_password";
-    private static final Duration DEADLINE = Duration.ofSeconds(60);
 
     static final Network NETWORK = Network.newNetwork();
 
     @Container
-    static final KafkaContainer KAFKA = new KafkaContainer(
-            System.getProperty("webanalytics.kafkaImage", "apache/kafka:3.9.2"))
-            .withNetwork(NETWORK)
-            .withEnv("KAFKA_AUTO_CREATE_TOPICS_ENABLE", "false")
-            .withCopyFileToContainer(MountableFile.forHostPath(
-                    repoRoot().resolve("infra/kafka/create-topic.sh")), "/opt/webanalytics/create-topic.sh");
+    static final KafkaContainer KAFKA = ItSupport.kafka(NETWORK);
 
     @Container
-    static final GenericContainer<?> CH1 = clickhouse("clickhouse-1");
+    static final GenericContainer<?> CH1 = ItSupport.clickhouse(NETWORK, "clickhouse-1");
 
     @Container
-    static final GenericContainer<?> CH2 = clickhouse("clickhouse-2");
+    static final GenericContainer<?> CH2 = ItSupport.clickhouse(NETWORK, "clickhouse-2");
 
     private static Admin admin;
 
@@ -102,22 +82,7 @@ class ProcessorClickHouseIT {
 
     @BeforeAll
     static void prepareTopicAndSchema() throws Exception {
-        ExecResult topic = KAFKA.execInContainer("env", "KAFKA_BOOTSTRAP_SERVERS=localhost:9093",
-                "bash", "/opt/webanalytics/create-topic.sh");
-        assertThat(topic.getExitCode()).as(topic.getStderr()).isZero();
-
-        String ddl = Files.readString(Path.of(ProcessorClickHouseIT.class
-                .getResource("/clickhouse/schema-docs-02.sql").toURI()), StandardCharsets.UTF_8);
-        for (GenericContainer<?> node : List.of(CH1, CH2)) {
-            try (Connection connection = DriverManager.getConnection(jdbcUrl(node, "default"), CH_USER, CH_PASSWORD);
-                 Statement statement = connection.createStatement()) {
-                for (String sql : ddl.replaceAll("(?m)^--.*$", "").split(";")) {
-                    if (!sql.isBlank()) {
-                        statement.execute(sql);
-                    }
-                }
-            }
-        }
+        ItSupport.createTopicAndSchema(KAFKA, List.of(CH1, CH2));
         admin = Admin.create(Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers()));
     }
 
@@ -138,7 +103,7 @@ class ProcessorClickHouseIT {
     MeterRegistry meterRegistry;
 
     @Autowired
-    org.springframework.boot.actuate.health.HealthEndpoint healthEndpoint;
+    HealthEndpoint healthEndpoint;
 
     @Test
     void everyColumnIsStoredExactly() throws Exception {
@@ -283,10 +248,9 @@ class ProcessorClickHouseIT {
     }
 
     @Test
-    void readinessIncludesClickHouse() {
-        var readiness = healthEndpoint.healthForPath("readiness");
-        assertThat(readiness).isNotNull();
-        assertThat(readiness.getStatus()).isEqualTo(org.springframework.boot.actuate.health.Status.UP);
+    void readyWhenClickHouseIsReachableAndTheListenerConsumes() {
+        startListener();
+        ItSupport.await("readiness UP", () -> healthEndpoint.healthForPath("readiness").getStatus().equals(Status.UP));
     }
 
     // --- helpers ---
@@ -308,110 +272,19 @@ class ProcessorClickHouseIT {
     }
 
     private static void produce(List<IngestedEvent> events) throws Exception {
-        Map<String, Object> props = Map.of(
-                ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers(),
-                ProducerConfig.ACKS_CONFIG, "all",
-                ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true,
-                ProducerConfig.LINGER_MS_CONFIG, 20,
-                ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class,
-                ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, ByteArraySerializer.class);
-        try (KafkaProducer<String, byte[]> producer = new KafkaProducer<>(props)) {
-            List<java.util.concurrent.Future<?>> sent = new ArrayList<>();
-            for (IngestedEvent event : events) {
-                sent.add(producer.send(new ProducerRecord<>(TOPIC, KafkaEventRecords.key(event.getEvent()),
-                        KafkaEventRecords.value(event))));
-            }
-            for (var future : sent) {
-                future.get();
-            }
-        }
+        ItSupport.produce(KAFKA, events);
     }
 
-    /** Waits until the group's committed offsets reach the log end on every partition. */
     private static void awaitCommittedUpToEnd() {
-        await(() -> {
-            try {
-                Map<TopicPartition, OffsetSpec> latest = new HashMap<>();
-                for (int p = 0; p < 6; p++) {
-                    latest.put(new TopicPartition(TOPIC, p), OffsetSpec.latest());
-                }
-                var ends = admin.listOffsets(latest).all().get();
-                Map<TopicPartition, OffsetAndMetadata> committed =
-                        admin.listConsumerGroupOffsets(GROUP).partitionsToOffsetAndMetadata().get();
-                return ends.entrySet().stream().allMatch(e -> {
-                    OffsetAndMetadata offset = committed.get(e.getKey());
-                    return e.getValue().offset() == (offset == null ? 0 : offset.offset());
-                });
-            } catch (Exception e) {
-                return false;
-            }
-        });
+        ItSupport.awaitCommittedUpToEnd(admin);
     }
 
     private static void await(BooleanSupplier condition) {
-        Instant deadline = Instant.now().plus(DEADLINE);
-        while (Instant.now().isBefore(deadline)) {
-            if (condition.getAsBoolean()) {
-                return;
-            }
-            try {
-                Thread.sleep(200);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new AssertionError(e);
-            }
-        }
-        throw new AssertionError("condition not met within " + DEADLINE);
-    }
-
-    private static long count(GenericContainer<?> node, String sql) {
-        try {
-            return Long.parseLong(text(node, sql));
-        } catch (SQLException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
-    private static String text(GenericContainer<?> node, String sql) throws SQLException {
-        try (Connection connection = DriverManager.getConnection(jdbcUrl(node, "default"), CH_USER, CH_PASSWORD);
-             Statement statement = connection.createStatement();
-             ResultSet rs = statement.executeQuery(sql)) {
-            rs.next();
-            return rs.getString(1);
-        }
-    }
-
-    private static void execute(GenericContainer<?> node, String sql) throws SQLException {
-        try (Connection connection = DriverManager.getConnection(jdbcUrl(node, "default"), CH_USER, CH_PASSWORD);
-             Statement statement = connection.createStatement()) {
-            statement.execute(sql);
-        }
+        ItSupport.await("condition", condition);
     }
 
     private static String utcText(long epochMillis) {
         return java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS")
                 .withZone(java.time.ZoneOffset.UTC).format(Instant.ofEpochMilli(epochMillis));
-    }
-
-    private static String jdbcUrl(GenericContainer<?> node, String database) {
-        return "jdbc:clickhouse://" + node.getHost() + ":" + node.getMappedPort(8123) + "/" + database;
-    }
-
-    private static GenericContainer<?> clickhouse(String alias) {
-        return new GenericContainer<>(CH_IMAGE)
-                .withNetwork(NETWORK)
-                .withNetworkAliases(alias)
-                .withEnv("CLICKHOUSE_USER", CH_USER)
-                .withEnv("CLICKHOUSE_PASSWORD", CH_PASSWORD)
-                .withEnv("CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT", "1")
-                .withCopyFileToContainer(MountableFile.forClasspathResource("clickhouse/cluster.xml"),
-                        "/etc/clickhouse-server/config.d/analytics-cluster.xml")
-                .withExposedPorts(8123, 9000)
-                .waitingFor(Wait.forHttp("/ping").forPort(8123).forStatusCode(200))
-                .withStartupTimeout(Duration.ofMinutes(2));
-    }
-
-    private static Path repoRoot() {
-        return Path.of(System.getProperty("webanalytics.repoRoot", "..")).toAbsolutePath().normalize();
     }
 }
