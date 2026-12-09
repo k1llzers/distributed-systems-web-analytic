@@ -1,4 +1,4 @@
-# Scaffolding only; owned by Sasha. Defaults from docs/03-infrastructure.md §2.
+# PostgreSQL metadata is owned by Analytics; ClickHouse reads follow in S03/S04.
 server:
   port: ${SERVER_PORT:8080}
   shutdown: graceful
@@ -10,6 +10,30 @@ spring:
     url: ${POSTGRES_URL:jdbc:postgresql://postgres:5432/webanalytics}
     username: ${POSTGRES_USER:webanalytics}
     password: ${POSTGRES_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${POSTGRES_POOL_SIZE:10}
+      connection-timeout: ${POSTGRES_POOL_CONNECTION_TIMEOUT_MS:2000}
+      validation-timeout: ${POSTGRES_VALIDATION_TIMEOUT_MS:1000}
+      initialization-fail-timeout: ${POSTGRES_INITIALIZATION_TIMEOUT_MS:2000}
+      data-source-properties:
+        connectTimeout: ${POSTGRES_CONNECT_TIMEOUT_SECONDS:2}
+        socketTimeout: ${POSTGRES_SOCKET_TIMEOUT_SECONDS:5}
+        cancelSignalTimeout: ${POSTGRES_CANCEL_TIMEOUT_SECONDS:1}
+        options: "-c timezone=UTC -c statement_timeout=${POSTGRES_STATEMENT_TIMEOUT_MS:3000} -c lock_timeout=${POSTGRES_LOCK_TIMEOUT_MS:3000}"
+  jdbc:
+    template:
+      query-timeout: ${POSTGRES_QUERY_TIMEOUT_SECONDS:3}s
+  flyway:
+    enabled: true
+    connect-retries: 0
+  jackson:
+    time-zone: UTC
+    serialization:
+      write-dates-as-timestamps: false
+    deserialization:
+      fail-on-trailing-tokens: true
+    parser:
+      strict-duplicate-detection: true
 
 webanalytics:
   instance-id: ${APP_INSTANCE_ID:analytics}
@@ -26,8 +50,14 @@ management:
         include: health,info,prometheus
   endpoint:
     health:
+      show-details: never
       probes:
         enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db
   metrics:
     tags:
       instance: ${APP_INSTANCE_ID:analytics}

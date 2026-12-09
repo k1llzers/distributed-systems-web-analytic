@@ -76,3 +76,218 @@ There are **no blockers to starting S02**: analytics-service scaffolding and Pos
 The R01 deviation (Java for ingestion modules instead of Kotlin) was recorded for review as the existing state, not a new S01 code change; observable contracts were not expanded. Resolved Kotlin runtime dependencies still need verification before Analytics testing. Rinat's personal sign-off was not obtained and was not replaced with an invented agreement. Integration items for S03/S06 are production init instead of test fixtures, role grants/environment mappings, and the exact Keeper image pin. These do not block documentation S01 or PostgreSQL S02, but storage runtime readiness cannot yet be claimed.
 
 S01 permits proceeding to S02; readiness of the ClickHouse profiles, end-to-end golden test, and replication demonstration is not yet claimed.
+
+## S02 — PostgreSQL and Website API
+
+Date: 2026-12-09. Status: **implementation and test sources added; runtime validation BLOCKED**.
+S02 is not certified DONE: compilation, T01/T02/T10, migrations, and application startup have not
+been executed successfully in this run. No test pass count is claimed.
+
+### Starting state and scope
+
+The required AGENTS.md, SASHA.md, SPEC.md, docs/01–05, both implementation notes, the complete
+Analytics scaffold/build/configuration, root build/catalog, wrapper configuration, git status,
+unstaged diff, and staged diff were reviewed before edits. The first repository commands omitted
+the working directory and failed in the workspace root; they were repeated in the correct repository.
+Plain git commands encountered the existing ownership restriction; subsequent read-only commands
+used the same per-command safe.directory override as S01, without changing global configuration.
+
+Initial repository status was only `?? SASHA.md`; both tracked diffs were empty. Therefore the S01
+documents were already present in the baseline for this run, rather than outstanding tracked
+changes. The existing untracked SASHA.md was preserved unchanged. Its S02 checkboxes were not edited
+because the explicitly authorized paths exclude that file and runtime DoD remains unverified.
+The S01 section above was preserved; all new S02 notes are in English.
+
+Only analytics-service/**, infra/postgres/**, and this notes file were changed.
+Root Gradle/catalog/Compose/README, normative documents, ingestion modules, Kafka/HAProxy,
+Processor/ClickHouse schema/contracts, and external systems were not changed. No commit, push,
+PR, deployment, or destructive Docker command was performed. S03/S04 were not implemented.
+
+### Decisions and observable behavior
+
+- Extended the existing Kotlin Spring MVC service using Spring JDBC, existing dependencies, and Flyway;
+  no JPA or root build changes were needed. The entry point was preserved.
+- POST /api/v1/websites validates before persistence, trims name/domain, lowercases ASCII domain with
+  Locale.ROOT, generates a random UUID and injected UTC-clock timestamp truncated to milliseconds,
+  and returns 201 with the object and relative Location. GET returns the same object with 200;
+  unknown well-formed UUIDs return 404 WEBSITE_NOT_FOUND. Full uppercase UUID input is accepted;
+  JSON output is canonical lowercase. Short UUID notation is rejected with 400.
+- Name length is measured as 1–120 Unicode code points after trim, consistent with PostgreSQL VARCHAR.
+  Invalid Unicode surrogate sequences and NUL are rejected with validation errors because PostgreSQL
+  UTF-8 text cannot preserve them; this is an explicit storage representability clarification.
+- Domain is 1–253 ASCII characters after trim, with 1–63 character DNS labels, alphanumeric label
+  boundaries, and internal hyphens allowed. Reject empty labels, trailing dot, underscores, Unicode
+  hostnames (including characters that lowercase into ASCII), IPv4 literals, IPv6 syntax, schemes,
+  ports, paths, query, and fragment. No DNS resolution, IDNA conversion, or network lookup is used.
+  ASCII punycode labels and single-label hostnames are accepted by the DNS-label contract.
+- Migration V1 creates website_id UUID PK, name VARCHAR(120), domain VARCHAR(253), created_at
+  TIMESTAMPTZ, the named websites_domain_key UNIQUE constraint, and a lowercase/trim CHECK.
+  **Contract discrepancy:** docs/02's illustrative PostgreSQL DDL calls the PK id, while the explicit
+  S02 instruction requires website_id. This implementation follows the explicit instruction.
+  Normative docs were not changed. A pre-existing manually created id-based table requires an
+  explicitly reviewed migration/baseline plan; do not run this V1 over it or edit an applied V1.
+- INSERT uses ON CONFLICT ON CONSTRAINT websites_domain_key DO NOTHING; a zero update count becomes
+  409 WEBSITE_ALREADY_EXISTS. This PostgreSQL-native unique-conflict arbitration is atomic and avoids
+  check-then-insert or error-message parsing. It targets only the domain constraint; PK collisions
+  are not mislabeled as duplicate domains. A separate integration test exercises a plain duplicate
+  SQL INSERT and checks SQLSTATE 23505, independently of the API conflict clause.
+- Central JSON errors always contain code/message/details without SQL, exception messages, submitted
+  values, or stack traces. Validation uses 400 VALIDATION_ERROR; broken/missing JSON, duplicate keys,
+  or trailing content uses 400 MALFORMED_BODY; unsupported media uses 415; unexpected failures use
+  500 INTERNAL_ERROR. Framework 404/405/406 retain HTTP status and use sanitized JSON envelopes
+  (NOT_FOUND/METHOD_NOT_ALLOWED/NOT_ACCEPTABLE, consistent with the Collector convention).
+  PostgreSQL connection/resource failures, query timeout, and lock acquisition timeout map to
+  503 STORAGE_UNAVAILABLE.
+- Hikari defaults: pool 10, acquisition 2000 ms, validation 1000 ms, initialization 2000 ms.
+  PostgreSQL driver defaults: connect 2 s, socket 5 s, cancellation 1 s; session UTC, statement/lock
+  timeout 3000 ms; JdbcTemplate query timeout 3 s. These values are environment-configurable.
+  Jackson uses UTC ISO strings. Liveness includes only livenessState; S02 readiness includes
+  readinessState and db, with health details hidden. ClickHouse readiness is deferred to S03/S04.
+- Flyway stays enabled with zero connection retries. A cold start without PostgreSQL fails startup
+  rather than serving without a schema. Runtime database outage is the 503 scenario. Only the
+  isolated unavailable-endpoint test disables Flyway to allow its HTTP context to start.
+- infra/postgres/compose.yaml supplies the pinned postgres:17.12-alpine service, webanalytics database,
+  required environment password, persistent named volume, UTC/timeouts, and bounded authenticated
+  SELECT 1 healthcheck. It exposes no host port. Official image initialization creates the database;
+  Flyway owns tables, so there is no duplicate schema init script. Rinat must connect this definition
+  and Analytics to the root Compose network/dependencies; root integration remains outside S02 scope.
+
+### Files added or updated
+
+- analytics-service/build.gradle.kts: opt-in analyticsPostgresIntegration flag for the existing test
+  task; it selects the integration tag and clears the root task's default exclusion only in this
+  module. The existing root integrationTest task still uses the same tagged test sources.
+- analytics-service/src/main/resources/application.yaml: PostgreSQL/Hikari/JDBC bounds, UTC/strict
+  JSON, Flyway settings, and PostgreSQL readiness.
+- analytics-service/src/main/resources/db/migration/V1__create_websites.sql: metadata schema.
+- analytics-service/src/main/kotlin/com/example/webanalytics/analytics/WebsiteValidation.kt:
+  explicit validation/normalization and validation details.
+- analytics-service/src/main/kotlin/com/example/webanalytics/analytics/WebsiteRepository.kt:
+  Website DTO, prepared JDBC insert/select, domain conflict and missing-site exceptions.
+- analytics-service/src/main/kotlin/com/example/webanalytics/analytics/WebsiteController.kt:
+  create/get endpoints and injectable UTC Clock.
+- analytics-service/src/main/kotlin/com/example/webanalytics/analytics/ApiExceptionHandler.kt:
+  centralized sanitized JSON error responses.
+- analytics-service/src/test/kotlin/com/example/webanalytics/analytics/WebsiteValidationTest.kt:
+  name/hostname boundaries, invalid inputs, locale independence, Unicode, UUID normalization.
+- analytics-service/src/test/kotlin/com/example/webanalytics/analytics/WebsiteHttpTest.kt:
+  HTTP success/error contracts, strict JSON, validation before persistence, sanitized errors.
+- analytics-service/src/test/kotlin/com/example/webanalytics/analytics/WebsitePostgresUnavailableTest.kt:
+  real Hikari/driver against a closed local endpoint, GET/POST 503, bounds, readiness/liveness.
+- analytics-service/src/test/kotlin/com/example/webanalytics/analytics/WebsitePostgresIT.kt:
+  real PostgreSQL Testcontainers, Flyway validation/repeated migrate, T01, 12 simultaneous T02
+  requests with case/trim variants and one DB row, direct unique violation, and T10 runtime pause/
+  unpause with recovery in finally and bounded readiness polling. Only its own test container is paused.
+- infra/postgres/compose.yaml: PostgreSQL-owned deployment asset.
+- docs/implementation-notes-sasha.md: this S02 record.
+
+### Commands and actual results
+
+- **PASS:** read-only source/contract/diff review. Initial status: only untracked SASHA.md.
+- **BLOCKED / tests NOT RUN:** from the repository root,
+  `.\gradlew.bat test --tests 'com.example.webanalytics.analytics.WebsiteValidationTest' --offline`.
+  The checked-in wrapper printed `Downloading ... gradle-8.14.3-bin.zip` and failed with
+  `java.net.SocketException: Permission denied: getsockopt` before Gradle or tests started.
+  The launcher attempted bootstrap despite --offline (which applies to Gradle, not wrapper setup).
+  Existing files were visible under the owner's Gradle cache, but the active launcher did not use
+  a ready distribution. Per instruction, no wrapper/distribution was downloaded, installed,
+  replaced, or retried after this failure; no alternate test runner was used.
+- **BLOCKED / integration tests NOT RUN:** `docker info --format '{{.ServerVersion}}'` failed:
+  docker_engine named pipe not found. Docker also warned that reading the owner's config.json was
+  denied. No Engine-dependent integration test, image pull, or service startup was attempted.
+- **EXPECTED configuration rejection:** `docker compose -f infra/postgres/compose.yaml config --quiet`
+  initially failed because POSTGRES_PASSWORD was unset, confirming required password interpolation.
+- **PASS (exit 0):** the same Compose config command with a temporary process-local
+  POSTGRES_PASSWORD=configuration-check-only. The previous environment value was restored in finally.
+  Docker emitted config.json access warnings; YAML rendering did not require the Engine.
+  This validates Compose syntax/interpolation only, not database health or runtime.
+- **PASS:** final PowerShell assertions checked that all changed/untracked S02 paths are inside
+  the three authorized areas (excluding the preserved pre-existing SASHA.md), tracked
+  `git diff --check`, whitespace in new files, English-only S02 notes, balanced Markdown fences,
+  migration PK/TIMESTAMPTZ/UNIQUE markers, and repository constraint arbitration. These are static
+  checks and do not establish compilation or PostgreSQL behavior.
+- **NOT RUN:** all unit/web tests, real PostgreSQL T01/T02/T10, actual 503/readiness/liveness timing,
+  Flyway execution, application startup, full build, and resolved Kotlin runtime dependency graph.
+  Cache file inventory is not dependency resolution evidence. Keep the existing pins pending execution.
+
+### Reproduction commands after the environment is repaired
+
+Use the checked-in wrapper from the repository root; do not bootstrap a missing distribution
+without the user's authorization. The exclusions isolate this module while retaining the required
+workspace `gradlew.bat test` entry point and avoid unrelated modules failing --tests matching.
+
+```powershell
+# Narrow validation first, then all S02 unit/web/unavailable-endpoint tests (no Docker).
+.\gradlew.bat test --tests 'com.example.webanalytics.analytics.WebsiteValidationTest' -x :event-contracts:test -x :event-collector:test -x :event-processor:test -x :load-tests:test
+.\gradlew.bat test --tests 'com.example.webanalytics.analytics.*Test' -x :event-contracts:test -x :event-collector:test -x :event-processor:test -x :load-tests:test
+
+# Only with a reachable Docker Engine and an already usable wrapper distribution.
+.\gradlew.bat test -PanalyticsPostgresIntegration=true --tests 'com.example.webanalytics.analytics.WebsitePostgresIT' -x :event-contracts:test -x :event-collector:test -x :event-processor:test -x :load-tests:test
+
+# Optional PostgreSQL asset smoke; set POSTGRES_PASSWORD in the calling environment first.
+docker compose -f infra/postgres/compose.yaml -p sasha-postgres config --quiet
+docker compose -f infra/postgres/compose.yaml -p sasha-postgres up -d --wait
+docker compose -f infra/postgres/compose.yaml -p sasha-postgres exec postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT current_database(), current_setting(''TimeZone'')"'
+```
+
+The standalone PostgreSQL smoke does not launch Analytics, expose a host port, or apply Flyway.
+Application deployment needs Rinat's root Compose integration. Do not use volume deletion/reset
+as a substitute for an explicit migration plan.
+
+### Remaining blockers, rollout risks, and S03
+
+The environment blocks compilation and runtime certification. S02 source work can be reviewed,
+but its real-PostgreSQL DoD remains pending until the listed tests pass. Cold-start migration needs
+reachable PostgreSQL and correct credentials. V1 targets a fresh schema with website_id, not a
+previous id-based manually initialized schema. Configurable bounds should be tuned together;
+an INSERT timeout can have an unknown outcome, and a retry may subsequently receive 409.
+PostgreSQL remains a single node; persistence is not replication or HA.
+
+S03 can start independently on ClickHouse-owned assets, but this record does not claim a completed
+S02 acceptance gate, end-to-end readiness, ClickHouse readiness, or any S03/S04 implementation.
+
+### S02 follow-up — integration task configuration
+
+The user reported that -PanalyticsPostgresIntegration=true failed before test execution with
+ClassNotFoundException: kotlin.collections.EmptySet at the excludeTags assignment. Replaced the
+Kotlin emptySet() value with java.util.HashSet<String>(), preserving the empty exclusion set and
+the integration tag selection while using a JDK collection at Gradle execution time. Only the
+Analytics module build script and this English-language note were changed in this follow-up;
+existing staged and unstaged work was preserved without staging changes.
+
+Validation: git diff --check and source review. Runtime verification remains NOT RUN because the
+previous wrapper bootstrap attempt failed and the instruction to stop further Gradle attempts
+still applies. The PostgreSQL integration command above remains the reproduction command once
+the wrapper and Docker environment are usable. This correction does not claim that T01/T02/T10
+have passed and does not change application contracts or database schema.
+
+### S02 follow-up — DSL shadowing correction and successful PostgreSQL run
+
+The user reported that the fully qualified java.util.HashSet expression failed build-script
+compilation because Gradle's java DSL property shadowed the package name. Replaced it with
+HashSet<String>(), the default-imported JDK collection. The preceding follow-up was not a
+verified fix; its runtime NOT RUN status is superseded for the integration suite by this run.
+
+Used the gradle-test-runner skill and the checked-in wrapper from the repository root. Explicitly
+selected the existing owner's cache with process-local GRADLE_USER_HOME=C:\Users\m2633\.gradle
+and ran with approved host access. The distribution was already present; no wrapper/distribution
+download or installation occurred. Docker Engine was reachable: docker info reported 29.10.1.
+
+Actual command:
+
+```powershell
+$env:GRADLE_USER_HOME = 'C:\Users\m2633\.gradle'
+.\gradlew.bat test -PanalyticsPostgresIntegration=true --tests 'com.example.webanalytics.analytics.WebsitePostgresIT' -x :event-contracts:test -x :event-collector:test -x :event-processor:test -x :load-tests:test --offline '-Dorg.gradle.java.installations.auto-download=false'
+```
+
+**PASS:** BUILD SUCCESSFUL in 1m 9s; the test task executed. The XML report at
+analytics-service/build/test-results/test/TEST-com.example.webanalytics.analytics.WebsitePostgresIT.xml
+contains 4 tests, 0 failures, 0 errors, 0 skipped: T01 with Flyway/metadata/UTC checks, concurrent
+T02 with exactly one row, T10 PostgreSQL outage/503/readiness/recovery, and direct SQLSTATE 23505.
+Compilation tasks were UP-TO-DATE; build-script compilation/configuration succeeded and no
+ClassNotFoundException or unresolved util reference recurred. git diff --check also passed.
+
+Unit/web tests and unrelated modules were not rerun in this focused follow-up; their older XML
+files are not counted as fresh results. Only the Analytics build script and this notes file
+were edited; existing staged changes were preserved. Application/API/schema behavior is unchanged
+by this correction, and there is no remaining blocker for this targeted integration run.
