@@ -159,3 +159,65 @@ or measurement that was not actually run.
   `docker compose wait kafka-init` does not help for an already exited container (Compose v2.39.2).
 - The integration test lives in `event-processor` (it uses only kafka-clients, not Processor code) to avoid
   an extra Gradle module.
+
+## R04 — Event Collector
+
+**Status:** done (branch `feature/collector`, local). Docker image/Compose service follow in R08.
+
+### Files (`event-collector/`)
+
+- `transport/EventController` — `POST /api/v1/events`; body read manually (no `@RequestBody`) through
+  `BoundedBodyReader`: declared Content-Length > 16384 → 413 without reading; otherwise reads at most
+  16385 bytes, so chunked / no-Content-Length bodies are bounded too. `RequestFormats` picks the format from
+  Content-Type only: `application/json` (no charset or UTF-8) / `application/x-protobuf`; anything else,
+  missing or invalid → 415.
+- `transport/CollectorExceptionHandler` — single error mapping to `{code,message,details}`: 400
+  `VALIDATION_ERROR` (field details) / `MALFORMED_BODY`, 413 `PAYLOAD_TOO_LARGE`, 415
+  `UNSUPPORTED_MEDIA_TYPE`, 503 `KAFKA_UNAVAILABLE`, 500 `INTERNAL_ERROR` (no internals). Framework errors
+  keep their status with the same body (`NOT_FOUND`, `METHOD_NOT_ALLOWED`) — codes not in docs/01 §6,
+  added for a uniform format.
+- `application/EventIngestionService` — decode + validate via `event-contracts` `WebEventCodec` (UTC
+  `Clock` bean), publish, metrics. No DB/Analytics lookup (ADR-12).
+- `infrastructure/KafkaEventPublisher` — `KafkaTemplate` (one shared producer per instance); value =
+  `IngestedEvent` with server `receivedAt`, key `websiteId:visitorId`; waits on the send future ≤
+  `COLLECTOR_SEND_TIMEOUT_MS` (6000). ACK → 202; producer error / timeout / interrupt → 503. A timeout
+  does not cancel the send (unknown outcome). Logs error class + Kafka message only.
+- `infrastructure/KafkaReadinessHealthIndicator` — readiness contributor `kafka`: describe topic
+  `web-events.v1` with a 1.5 s bound (fits HAProxy `timeout check 2s`); lazy Admin client so the app starts
+  without Kafka. Readiness group = `readinessState,kafka`; liveness = `livenessState` only.
+- `application/CollectorMetrics` — `collector.events.accepted{format}`, `collector.events.rejected{format,reason}`,
+  `collector.publish.errors{format,outcome}`, `collector.payload.bytes{format}`,
+  `collector.publish.duration{outcome}`, plus `collector.decode.duration{format,outcome}` for E3.
+  Global tag `instance` = `APP_INSTANCE_ID`; HTTP server histograms enabled.
+- `application.yaml` — producer: acks=all, enable.idempotence=true, max.in.flight=5, delivery.timeout.ms=5000,
+  request.timeout.ms=3000, max.block.ms=2000, linger.ms=5, compression lz4. Tomcat: max 200 worker threads,
+  accept-count 100, max 2000 connections, connection timeout 5 s (env-configurable). Graceful shutdown.
+
+### Tests and results
+
+- `./gradlew :event-collector:test` → 40 tests, 0 failed (no Docker):
+  `BoundedBodyReaderTest` (limit exact/+1, unknown length reads at most limit+1, declared length rejected
+  without reading), `RequestFormatsTest`, `EventControllerTest` (MockMvc + stub publisher: 202 body,
+  JSON/Protobuf → same canonical event, lowercase eventId, 400/413/415/503/500 bodies, nothing published on
+  rejection, no payload echo, 404/405 format, metrics), `CollectorWithoutKafkaTest` (real app + real Kafka
+  client, no broker: producer settings as specified, 503 after ~2.2 s (`max.block.ms`), liveness 200,
+  readiness 503, Prometheus endpoint with `instance` tag and histograms).
+- `./gradlew :event-collector:integrationTest` → `CollectorKafkaIT` 4 tests, 0 failed (apache/kafka 3.9.2,
+  topic from the real init script):
+  - T03 (ingestion half): JSON and Protobuf of one event → two 202 with the same body; two records with the
+    same key/partition, both decode to the identical canonical event, receivedAt = server time.
+  - T04: nil UUID, unknown enum number, missing timestamp, unknown event type, malformed JSON, `text/plain`,
+    20 KB body with Content-Length and chunked → 400/400/400/400/400/415/413/413; a chunked valid request
+    → 202; only that one record reaches Kafka.
+  - T05: broker paused (`docker pause`) → 503 `KAFKA_UNAVAILABLE` (log: `TimeoutException: Expiring 1
+    record(s) … 5006 ms`, within the 8 s budget), readiness 503, liveness 200; after unpause readiness 200,
+    retry with the same eventId → 202; Kafka holds 1–2 copies of the same logical event (first attempt
+    has an unknown outcome).
+- Full `./gradlew clean build integrationTest` → BUILD SUCCESSFUL (143 unit + 8 integration tests).
+
+### Notes
+
+- JSON `charset` other than UTF-8 → 415 (body must be UTF-8, docs/01).
+- A `Content-Length` over the limit is rejected before reading; Tomcat then discards/closes the rest of the
+  upload. Client sees 413 (verified with the JDK HTTP client).
+- Retries of HTTP requests are the client's job; the Collector has no local retry queue.

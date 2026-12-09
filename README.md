@@ -30,8 +30,21 @@ Java 21 (Kotlin in `analytics-service`), Spring Boot 3.5, Gradle Kotlin DSL.
 ./gradlew test                 # unit tests only
 ./gradlew integrationTest      # tests tagged "integration": real Kafka/ClickHouse/PostgreSQL via Docker
 ./gradlew :event-processor:integrationTest --tests '*KafkaTopicContractIT'   # Kafka topic contract (R03)
+./gradlew :event-collector:integrationTest     # Collector against a real broker (T03/T04/T05)
 ./gradlew :event-collector:bootRun
 ```
+
+## Event Collector
+
+`POST /api/v1/events`, one event per request, `Content-Type: application/json` (UTF-8) or
+`application/x-protobuf` (serialized `WebEvent`). Body limit 16 KiB, also for chunked requests.
+`202 {"eventId":"…","status":"ACCEPTED"}` only after the Kafka ACK; 400 `VALIDATION_ERROR` /
+`MALFORMED_BODY`, 413, 415, 503 `KAFKA_UNAVAILABLE` (retry with the same eventId).
+Actuator (internal): `/actuator/health/liveness`, `/actuator/health/readiness` (includes a bounded Kafka
+metadata check; 503 when Kafka is unreachable), `/actuator/prometheus`.
+
+Running it on the host against the Compose Kafka is not possible (Kafka has no host listener);
+the Collector container is added to Compose in R08. Tests cover it with Testcontainers.
 
 ## Local environment (Docker Compose)
 
