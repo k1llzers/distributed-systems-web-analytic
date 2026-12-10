@@ -15,6 +15,14 @@
 # Env:   COMPOSE (default "docker compose"; same -p/-f as the running stack), TOPOLOGY, NOTES (free text for the
 #        results table), WARMUP (PT30S), STEADY (PT120S), CONNECTIONS (32), SITES (100), DISTRIBUTION (uniform),
 #        DRAIN_DEADLINE (600 s), LAG_INTERVAL (10 s), LOADTEST_RUNS_DIR (load-tests/build/runs), GATLING_HEAP (1g)
+#        RETRIES (0): client retries of unknown outcomes with the same eventId (resilience runs only)
+#        Outage (timestamps -> events.csv; HAProxy access log of the run -> haproxy.log.gz):
+#          OUTAGE_SERVICES   services to take down (default: all running Processors), e.g. "collector-1"
+#          OUTAGE_ACTION     stop (graceful, SIGTERM; default) or kill (SIGKILL: crash)
+#          PROCESSOR_OUTAGE=backlog        the services are down for the whole load and started after it (E2 backlog
+#                                          drain: drain time is measured from the moment they are healthy again);
+#          PROCESSOR_OUTAGE=<seconds>      take them down OUTAGE_AT seconds (default 60) after the load started and
+#                                          start them again after <seconds> (E6 failure recovery).
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 # Git Bash on Windows: do not rewrite container paths (no-op elsewhere)
 
@@ -55,6 +63,10 @@ format=$FORMAT
 warmup=${WARMUP:-PT30S}
 steady=${STEADY:-PT120S}
 connections=${CONNECTIONS:-32}
+retries=${RETRIES:-0}
+outage=${PROCESSOR_OUTAGE:-}
+outageServices=${OUTAGE_SERVICES:-}
+outageAction=${OUTAGE_ACTION:-}
 EOF
 
 NETWORK=$(docker inspect "$($COMPOSE ps -q kafka)" --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' | awk '{print $1}')
@@ -102,18 +114,69 @@ stop_samplers() {
 }
 trap stop_samplers EXIT
 
+PROCESSORS=${OUTAGE_SERVICES:-$(tr ' ' '\n' <<<"$SERVICES" | grep '^processor-' | tr '\n' ' ')}
+take_down() { # shellcheck disable=SC2086
+  if [[ "${OUTAGE_ACTION:-stop}" == kill ]]; then $COMPOSE kill -s SIGKILL $PROCESSORS >/dev/null 2>&1
+  else $COMPOSE stop $PROCESSORS >/dev/null 2>&1; fi
+}
+event() { echo "$(now_ms),$1" >> "$RUN_DIR/events.csv"; }
+processors_ready() { # bounded wait until every taken-down container reports healthy again
+  local end=$((SECONDS + 180)) id
+  for p in $PROCESSORS; do
+    id=$($COMPOSE ps -q "$p")
+    until [[ "$(docker inspect -f '{{.State.Health.Status}}' "$id" 2>/dev/null)" == healthy ]]; do
+      (( SECONDS < end )) || { log "ERROR: $p not healthy within 180 s"; return 1; }
+      sleep 1
+    done
+  done
+}
+OUTAGE_PID=""
+if [[ "${PROCESSOR_OUTAGE:-}" == backlog ]]; then
+  event "outageBegin"
+  take_down
+  event "down"
+elif [[ -n "${PROCESSOR_OUTAGE:-}" ]]; then
+  (
+    sleep "${OUTAGE_AT:-60}" # outage start relative to the load start
+    event "outageBegin"
+    take_down
+    event "down"
+    sleep "$PROCESSOR_OUTAGE" # outage length
+    event "restart"
+    # shellcheck disable=SC2086
+    $COMPOSE start $PROCESSORS >/dev/null 2>&1
+    processors_ready && event "ready"
+  ) &
+  OUTAGE_PID=$!
+fi
+
 log "load: $FORMAT at $RATE/s, warm-up ${WARMUP:-PT30S}, steady ${STEADY:-PT120S}"
 before=$(ls -1d load-tests/build/reports/gatling/*/ 2>/dev/null | sort | tail -1 || true)
 gatling_status=0
 ./gradlew --console=plain :load-tests:gatlingRun --simulation com.example.webanalytics.loadtest.IngestionSimulation \
   "-Ploadtest.runId=$RUN_ID" "-Ploadtest.runsDir=$RUNS_DIR" "-Ploadtest.format=$FORMAT" "-Ploadtest.rate=$RATE" \
   "-Ploadtest.warmup=${WARMUP:-PT30S}" "-Ploadtest.steady=${STEADY:-PT120S}" \
-  "-Ploadtest.connections=${CONNECTIONS:-32}" "-Ploadtest.heap=${GATLING_HEAP:-1g}" \
+  "-Ploadtest.connections=${CONNECTIONS:-32}" "-Ploadtest.heap=${GATLING_HEAP:-1g}" "-Ploadtest.retries=${RETRIES:-0}" \
   > "$RUN_DIR/gatling.log" 2>&1 || gatling_status=$?
 grep -E "^\[loadtest\]" "$RUN_DIR/gatling.log" || true
 report=$(ls -1d load-tests/build/reports/gatling/*/ 2>/dev/null | sort | tail -1 || true)
 if [[ -n "$report" && "$report" != "$before" ]]; then cp -r "$report" "$RUN_DIR/gatling-report"; fi
 [[ $gatling_status -eq 0 ]] || log "WARNING: gatlingRun exit code $gatling_status (see gatling.log)"
+event "loadFinished"
+if [[ -n "$OUTAGE_PID" ]]; then wait "$OUTAGE_PID" || true; fi
+if [[ "${PROCESSOR_OUTAGE:-}" == backlog ]]; then
+  event "restart"
+  # shellcheck disable=SC2086
+  $COMPOSE start $PROCESSORS >/dev/null 2>&1
+  processors_ready
+  event "ready"
+fi
+if [[ -f "$RUN_DIR/events.csv" ]]; then
+  sed 's/^/[event] /' "$RUN_DIR/events.csv"
+  # Access log (one line per request: backend/server, status, timers) for the outage analysis.
+  $COMPOSE logs --no-color --no-log-prefix --since "$(grep -m1 startedAt "$RUN_DIR/manifest.properties" | cut -d= -f2 | tr -d '\\')" haproxy \
+    2>/dev/null | gzip > "$RUN_DIR/haproxy.log.gz" || true
+fi
 
 log "drain + oracle"
 oracle_status=0

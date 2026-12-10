@@ -35,6 +35,8 @@ Java 21 (Kotlin in `analytics-service`), Spring Boot 3.5, Gradle Kotlin DSL.
 ./gradlew :event-processor:integrationTest     # Kafka topic contract + Processor → 2-shard ClickHouse, failures
 ./gradlew :event-collector:integrationTest --tests '*HaproxyCollectorIT'      # HAProxy + 2 Collectors (T17/T18)
 ./gradlew :load-tests:test                     # generator + oracle unit tests
+./gradlew :analytics-service:integrationTest   # Website/Analytics API against real PostgreSQL/ClickHouse (storage: Sasha)
+scripts/check-config.sh                        # compose config (all overlays), haproxy -c, promtool (Docker, no stack)
 ```
 
 ## Event Collector
@@ -125,10 +127,25 @@ Kafka topic `web-events.v1`: 6 partitions, replication factor 1, retention 72h, 
 automatic topic creation disabled. `kafka-init` creates the topic if missing and fails (without changing
 anything) if an existing topic differs.
 
-## Load tests
+**Storage checks (owned by storage, see [infra/clickhouse/README.md](infra/clickhouse/README.md) and
+`docs/implementation-notes-sasha.md`):** storage-only smoke of the 1×1 profile —
+`docker compose -f compose.clickhouse-single.yaml -p <project> run --rm --entrypoint /bin/bash clickhouse-init /opt/analytics/smoke.sh`.
+The 2×1 baseline and the 1×2 replication profile with their tests (T14/T15, T19–T22) are added by storage (S05/S06).
+
+## Load tests and experiments
 
 See [load-tests/README.md](load-tests/README.md): run setup, Gatling ingestion scenarios (JSON/Protobuf,
-uniform/hot-site, resilience retries), run manifest and the post-run oracle.
+uniform/hot-site, resilience retries), run manifest, the post-run oracle, measured runs and the experiment driver.
+Measured results, environment manifest and NOT RUN items: [docs/results/rinat/](docs/results/rinat/README.md).
+
+```bash
+load-tests/scripts/smoke-load.sh                                      # 35 s load + oracle on the running stack
+PROJECT=web-analytics RATE=1500 load-tests/scripts/experiments.sh e1  # E1 (also e2, e2-backlog, e3, e4, e6, e6-collector)
+./gradlew :load-tests:codecBenchmark                                  # E3 codec micro-benchmark, no Docker
+```
+
+Run measured experiments one at a time and on an otherwise quiet host (the generator shares the machine; see the
+results' limitations). Each run needs ~3.5–4 min (30 s warm-up + 120 s steady + drain + oracle).
 
 Local configuration: copy `.env.example` to `.env`. Dependency versions are pinned in
 `gradle/libs.versions.toml` (plus the Spring Boot BOM); Docker image tags are pinned in `.env.example`.

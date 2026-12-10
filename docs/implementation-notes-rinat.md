@@ -638,21 +638,142 @@ healthcheck) did not catch it. Fix: `spring-boot-starter-web` (Spring MVC, serve
 - 1×2 replication profile (S06) → same include mechanism, own project name.
 - Storage metrics targets and Analytics query metrics (Sasha).
 
-## R10 — performance experiments (in progress)
+## R10 — performance experiments
 
-**Status:** measurement harness done; experiments not yet run. **No performance results are claimed yet.**
+**Status:** tooling complete. Step test **partly measured**: 100, 1000, 2000 and 5000/s were measured; 500/s is
+NOT RUN. E3 codec micro-benchmark measured. **E1–E4 NOT RUN**: the first attempt was killed by host memory
+pressure, then the user chose to prioritise the remaining implementation. Exact commands and hypotheses (clearly
+marked as such): `docs/results/rinat/README.md`.
 
-- `load-tests/scripts/run-measured.sh`, `host-cpu.ps1`, `RunSummary`, `ResultsTable`, `CodecBenchmark`;
-  `IngestionSimulation` records the first-request time and the load generator's own CPU (steady interval).
-- Harness findings (2026-12-10, project `-p r10-perf`, default 2 Collectors + 2 Processors, storage 1×1):
-  - the committed-lag sampler must not run the Kafka CLI inside the broker container (its JVM start-up was counted
-    as broker CPU), and must not create a container per sample: `docker run` per sample stalled ingress
-    (p99 at 100/s rose from 15 ms to 530 ms; spikes aligned with the sample times) → one idle sidecar + `docker exec`;
-  - host CPU (22 logical CPUs) ≈ 19% with the stack idle (desktop apps + an unrelated project's idle MongoDB/PostgreSQL
-    containers); the docker-stats sampler adds ≈ 1 point;
-  - `getCpuLoad()` of the JVM is unavailable on this Windows host → `GetSystemTimes` sampler.
-- Step test: 100/s completed (100% accepted, client p95 10 ms / p99 12 ms, oracle exact). The 500/s step was
-  stopped mid-run because the host ran out of memory (0.9 GB free of 31 GB: Docker VM with this stack and other
-  containers, IDE, Gradle daemons, Gatling) — that run is incomplete and must be ignored; 1000–5000/s NOT RUN yet.
-- Open: free memory (or trim heaps), rerun steps, then E1–E4 (30 s warm-up + 120 s steady, repetitions), the codec
-  micro-benchmark, results in `docs/results/rinat/`. Storage is still 1×1 (S05 pending) — results will say so.
+### Files
+
+- `load-tests/scripts/run-measured.sh`: one measured run. Lag-0 precondition, setup, samplers (`docker stats`;
+  committed lag through the Kafka CLI in an idle sidecar container; Windows host CPU via `host-cpu.ps1`), Gatling,
+  drain + oracle, summary. Outage modes (`PROCESSOR_OUTAGE`, `OUTAGE_SERVICES`, `OUTAGE_ACTION`) for E2 backlog
+  drain and E6. `RETRIES` for resilience runs. HAProxy access log of outage runs.
+- `load-tests/scripts/experiments.sh`: the matrix E1, E2, E2-backlog, E3, E4, E6, E6-collector. Interleaved
+  repetitions; the topology is switched with the R08 overlays and `KAFKA_MAX_POLL_RECORDS`; it waits for a stable
+  consumer group (6 partitions on the expected number of consumers).
+- `RunSummary` (steady-interval client and Prometheus figures, batch distribution, lag trend, CPU/RAM, outage and
+  recovery, peak drain rate), `ResultsTable` (docs/04 table + medians), `CodecBenchmark` (E3 supplement).
+  `IngestionSimulation` now records the first-request time and its own CPU use.
+- `docs/results/rinat/`: environment manifest, step results, micro-benchmark, NOT RUN list, limitations, and the raw
+  files of the 4 measured runs (Gatling HTML, per-request CSV, Prometheus exports, lag, docker stats, oracle).
+
+### Findings (details and numbers in docs/results/rinat)
+
+- **Sustainable up to at least 2000 events/s** (1×1 storage, 2 Collectors + 2 Processors). At 2000/s: 0 % errors,
+  client p95 11 ms, committed lag max 111, oracle exact.
+- **At 5000/s the load-generating host saturated before the pipeline did.** Gatling used 8.9 cores and the host was
+  83 % busy. Windows reported `Address already in use` and connect timeouts on the forwarded port. Only 1150 req/s
+  started, and Collectors used 0.84 core each. The pipeline's own limit was not reached on this host.
+- Adaptive batching: avg batch 1.2 records at 100/s, 6.5 at 1000/s, 11 at 2000/s; Processors ≤ 0.3 core.
+  ClickHouse is the most CPU-intensive service (small parts + merges).
+- Codec: Collector decode+validate costs JSON 4.45 µs vs Protobuf 2.51 µs per event (×1.78), and JSON bodies are
+  ×1.82 larger. The difference is negligible next to the HTTP/Kafka cost per request.
+
+### Bug found and fixed: the oracle misclassified in-flight events (R09 claim)
+
+At saturation Gatling hit its max duration with requests in flight. Those requests had no recorded outcome, yet some
+were in Kafka. The oracle reported them as `unexpected` ("never submitted") and failed the run. They were generated
+by the run, so their outcome is unknown. Fix: indexes `< manifest.generated` without an outcome are `unrecorded`,
+treated like unknown outcomes (never unexpected). Ids outside the generated range are still unexpected. Unit test
+`OracleTest.generatedButUnrecordedEvents_areUnknownNotUnexpected`. Re-evaluating r10-step-5000 gives PASS: missing 0,
+unexpected 0, 294 of 187 886 unrecorded events stored, 0 duplicates. The first (FAIL) log is kept with a note.
+
+### Harness findings
+
+- The committed-lag sampler must not run the Kafka CLI inside the broker container (its JVM start-up was counted as
+  broker CPU). It must not create a container per sample either: `docker run` per sample stalled ingress (p99 at
+  100/s went from 15 ms to 530 ms, with spikes aligned to the sample times). Fix: one idle sidecar + `docker exec`.
+- The JVM's `getCpuLoad()` is unavailable on this Windows host, so `GetSystemTimes` is sampled instead. The host is
+  ≈ 19 % busy with the stack idle (desktop applications); the docker-stats sampler adds ≈ 1 point.
+
+## R11 — failure recovery (E6)
+
+**Status:** tooling implemented (`experiments.sh e6` = all Processors stopped gracefully for 30 s under load, then
+started; `e6-collector` = collector-1 SIGKILLed for 30 s, without and with client retries of the same eventId; outage
+timestamps, max committed lag, recovery time, peak drain rate, HAProxy access log). **The E6 measured runs are NOT
+RUN** (user decision: implementation first). Evidence of the failure semantics exists from real-infrastructure
+integration tests:
+
+| Scenario | Evidence |
+|---|---|
+| ClickHouse unavailable, no commit past a failed batch, recovery (T11) | `ProcessorFailureIT` (R06) |
+| Crash after INSERT before commit, replay, duplicates (T12) | `ProcessorFailureIT`: a real child JVM is killed between INSERT and commit. Replay gives raw rows > distinct, logical count unchanged (R06) |
+| Invalid record: listener stopped, no skip (T16) | `ProcessorFailureIT` + runbook (R06) |
+| Collector loss behind HAProxy, no POST retry, same-eventId client retry (T17/T18) | `HaproxyCollectorIT` (R07) |
+| Partition assignment of 2 consumers (T13) | R08 runtime check (p1: 0–2, p2: 3–5) |
+| Duplicate retry of one eventId on the full stack (T07) | R08 golden smoke: raw 6 / logical 5, analytics exact |
+| ClickHouse **shard** outage | NOT RUN: needs the 2×1 storage (S05) |
+| Kafka RF 1 / disk failure, retention expiry, coordinator SPOF | Outside the HA promises (docs/05); not tested by design |
+
+## R12 — final checks and documentation
+
+- `scripts/check-config.sh` (new): `docker compose config` for the default stack and all 3 overlays, `haproxy -c` for
+  both HAProxy configs, `promtool check config`. Run on 2026-12-10: **all 7 OK**. A deliberately broken HAProxy
+  line exits 1.
+- README: build/test, config check, storage checks (Sasha's commands), load tests and experiments sections.
+  `load-tests/README.md`: measured runs, outage modes, experiment driver, oracle `unrecorded`.
+- `.gitignore`: logs under `docs/results/` are kept (experiment evidence).
+- `./gradlew build` (all unit tests) after these changes: see "Verification" below.
+- **Open (with Sasha):** joint review and merge into `main`; DoD check with the 2×1 / 1×2 storage profiles; ticking
+  R01, R05 and R06 items that need her agreement.
+
+### Verification
+
+- `./gradlew build` → BUILD SUCCESSFUL (unit tests of all modules, including `OracleTest` 6/6).
+- `scripts/check-config.sh` → 7 × OK.
+- Integration tests were not re-run in this step: no application code changed since the R08 full run
+  (`clean build integrationTest`, 35 integration tests passed).
+
+## Commits (Rinat)
+
+| Commit | Content |
+|---|---|
+| `ee78cf7` | R01 Gradle multi-module scaffolding, pinned versions |
+| `cd2a446`, `7675214` | R02 event contracts, JSON/Protobuf, validation; review fixes |
+| `413631d` | R03 Kafka KRaft broker + topic init |
+| `165069d` | R04 Event Collector (202 only after Kafka ACK) |
+| `1173d6d` | R05 Event Processor (batch listener, synchronous ClickHouse batch INSERT) |
+| `f8631ab` | R06 failure semantics: error handling, health indicators, fault-injection tests |
+| `63f4f34` | R07 HAProxy + Collector fault tolerance |
+| `6c1e75a` | R09 load generator, manifest, oracle |
+| `48b1d99` | merge of `origin/main` (Sasha's storage 1×1, Website/Analytics API, v2 docs) |
+| `692bc19` | R08 root Compose, overlays, Prometheus/Grafana, golden smoke |
+| `86868d8` | R10 measured-run harness |
+| (this commit) | R10/R11 experiment driver, outage modes, oracle fix, step results, R12 config check and docs |
+
+## Individual contribution
+
+Rinat designed and implemented the write path and the experiment tooling:
+- the wire contracts: JSON and Protobuf, one validation, Protobuf as the only Kafka value;
+- Kafka topic and init;
+- the Event Collector: body limit, 202 only after the Kafka ACK, centralised errors, readiness;
+- the Event Processor: whole-batch synchronous INSERT, commit only after success, retry without skipping, failure
+  semantics and fault-injection tests;
+- HAProxy without POST retries;
+- the root Compose integration with scaling overlays, Prometheus/Grafana and a dashboard;
+- the deterministic load generator with manifest and correctness oracle, the measured-run and experiment harness, and
+  the step-test and codec results.
+
+Storage (DDL, ClickHouse/PostgreSQL profiles), the Website/Analytics API and its queries are Sasha's.
+
+## Points for the defence
+
+1. **Encoding.** Two HTTP encodings, one semantics. Both formats map to the same `WebEvent`, are validated by the same
+   code, and are always written to Kafka as Protobuf. JSON costs ×1.8 in bytes and ~2 µs more decode per event, which
+   is negligible against the network path. So the gain from Protobuf is size, not throughput, at our rates.
+2. **At-least-once, end to end.** HTTP 202 means "in Kafka" (`acks=all`, idempotent producer), not "in ClickHouse".
+   Offsets are committed only after a successful synchronous whole-batch INSERT. A crash in between causes a replay,
+   so raw duplicates are possible, and that is tested with a real JVM kill.
+3. **Idempotency without a dedup service.** The client retries with the same `eventId`. Logical identity is
+   `(website_id, event_id)`; raw data is append-only. Exact analytics count distinct ids, and the golden smoke proves
+   raw 6 / logical 5 with exact analytics. The oracle compares sets, not totals.
+4. **Kafka partitions and offsets.** Key `websiteId:visitorId` spreads events over 6 partitions while keeping a
+   visitor's order. One consumer group shares the partitions (3 + 3, all 6 on one instance), so scaling Processors is
+   bounded by 6. Lag is the backlog measure.
+5. **Backpressure and scaling.** Bounded Tomcat threads and Kafka send timeouts give 503 instead of unbounded queues.
+   HAProxy does not retry POSTs, so there are no hidden duplicates. Batching adapts to load: 1 record per poll at
+   100/s, avg 11 at 2000/s. On one laptop the generator and host networking saturate first (5000/s), so we report
+   that bottleneck instead of a fabricated pipeline limit.

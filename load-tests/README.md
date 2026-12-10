@@ -33,9 +33,23 @@ Smoke workload (10 sites, 20 events/s for 5 s + 30 s, then oracle) in one comman
 `lag.csv` via the Kafka CLI in an idle sidecar container, `host-cpu.csv` on Windows via `host-cpu.ps1`), Gatling,
 drain + oracle, then `:load-tests:runSummary` (steady-interval client and Prometheus figures, CPU/RAM, lag trend →
 `summary.md`, `summary.properties`). Env: `COMPOSE`, `TOPOLOGY`, `NOTES`, `WARMUP`, `STEADY`, `CONNECTIONS`,
-`DRAIN_DEADLINE` (see the script header). Tables over several runs (median of `-rN` repetitions):
+`DRAIN_DEADLINE`, `RETRIES` (see the script header). Tables over several runs (median of `-rN` repetitions):
 `./gradlew :load-tests:resultsTable -Ploadtest.runs='e1-*'`. E3 supplement without Docker:
 `./gradlew :load-tests:codecBenchmark`.
+
+Outage runs (`events.csv` with the timestamps, `haproxy.log.gz` with the HAProxy access log of the run; the summary
+adds outage length, max committed lag and recovery time):
+
+| Env | Effect |
+|---|---|
+| `PROCESSOR_OUTAGE=<s>` `OUTAGE_AT=<s>` | take the services down `OUTAGE_AT` s (default 60) after the load started, start them again after `<s>` |
+| `PROCESSOR_OUTAGE=backlog` | services down during the whole load and started after it; drain measured from "ready" (Processor capacity) |
+| `OUTAGE_SERVICES` | default: all running Processors; e.g. `collector-1` |
+| `OUTAGE_ACTION` | `stop` (SIGTERM, graceful; default) or `kill` (SIGKILL, crash) |
+
+The whole matrix E1–E4 / E6 with interleaved repetitions and topology switching (overlays, `max.poll.records`):
+`PROJECT=<compose project> RATE=<events/s> load-tests/scripts/experiments.sh <e1|e2|e2-backlog|e3|e4|e6|e6-collector> [reps]`.
+Results and the environment manifest: `docs/results/rinat/`.
 
 ## Parameters (`-Ploadtest.<name>=<value>`)
 
@@ -73,7 +87,9 @@ The Gatling HTML report is in `load-tests/build/reports/gatling/<simulation>-<ti
 
 ## Oracle
 
-`missing = accepted − stored`, `unexpected = stored − submitted` (including a known id under another website),
+`missing = accepted − stored`, `unexpected = stored − submitted` (including a known id under another website;
+an event that was generated but has no recorded outcome — in flight when the generator hit its max duration — is
+reported as `unrecorded`/`unrecordedStored` and treated like an unknown outcome, never as unexpected),
 `physicalDuplicates = raw rows − distinct (website_id, event_id)`. PASS iff missing = 0, unexpected = 0 and no
 rejected (4xx) event is stored. Unknown outcomes may be stored or not and are reported, never counted as losses.
 `exactMatch` (stored = accepted) is expected for a run without unknown outcomes.

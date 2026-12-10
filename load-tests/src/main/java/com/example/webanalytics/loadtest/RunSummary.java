@@ -198,6 +198,31 @@ public final class RunSummary {
         s.put("lagSlopePerSec", lagOk ? fmt(slopePerSec(steadyLag), 1) : "?");
         s.put("lagSamples", Integer.toString(steadyLag.size()));
 
+        // --- Processor outage (events.csv: epochMs,event; E2 backlog / E6) ---
+        Map<String, Long> events = new LinkedHashMap<>();
+        Path eventsFile = runDir.resolve("events.csv");
+        if (Files.exists(eventsFile)) {
+            for (String line : Files.readAllLines(eventsFile)) {
+                String[] c = line.split(",");
+                if (c.length == 2 && c[0].matches("\\d+")) {
+                    events.put(c[1].trim(), Long.parseLong(c[0]));
+                }
+            }
+            events.forEach((k, v) -> s.put("event." + k, "+" + fmt((v - injectionStart) / 1000.0, 1) + " s"));
+            Long stopped = events.get("down");
+            Long ready = events.get("ready");
+            if (stopped != null && ready != null) {
+                s.put("outageSeconds", fmt((ready - stopped) / 1000.0, 1)); // no consumption (stop .. ready)
+                double backlogMax = lag.stream().mapToDouble(l -> l[1]).max().orElse(Double.NaN);
+                s.put("lagMax", fmt(backlogMax, 0));
+                // Recovery: from the taken-down services being ready until committed lag is back to at most ~1 s of traffic.
+                double threshold = Math.max(100, Double.parseDouble(manifest.getProperty("offeredRatePerSec")));
+                lag.stream().filter(l -> l[0] >= ready && l[1] <= threshold).findFirst().ifPresent(l ->
+                        s.put("recoverySeconds", fmt((l[0] - ready) / 1000.0, 0) + " (lag <= " + fmt(threshold, 0)
+                                + ", sample resolution ~" + System.getProperty("loadtest.lagInterval", "12") + " s)"));
+            }
+        }
+
         // --- containers (docker-stats.csv: epochMs,name,cpu%,mem) ---
         Map<String, double[]> containers = new TreeMap<>(); // service -> {cpuSum, samples, cpuMax, memMax}
         String project = run.getProperty("project", "");

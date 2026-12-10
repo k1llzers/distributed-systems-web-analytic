@@ -63,14 +63,14 @@ public final class CodecBenchmark {
                 i -> codec.decodeProtobuf(proto[i % count]).getSerializedSize());
         double kafka = median(measure(rounds, opsPerRound,
                 i -> KafkaEventRecords.value(KafkaEventRecords.ingest(events[i % count], clock)).length));
-        System.out.printf(Locale.ROOT, "| Kafka value (IngestedEvent → bytes), same for both | %.0f | %.0f | 1.00 |%n",
+        System.out.printf(Locale.ROOT, "| Kafka value (IngestedEvent -> bytes), same for both | %.0f | %.0f | 1.00 |%n",
                 kafka, kafka);
     }
 
     private static void compare(String name, int rounds, int ops, ToIntFunction<Integer> json, ToIntFunction<Integer> proto) {
         double[] j = measure(rounds, ops, json);
         double[] p = measure(rounds, ops, proto);
-        System.out.printf(Locale.ROOT, "| %s | %.0f (%.0f–%.0f) | %.0f (%.0f–%.0f) | %.2f |%n", name,
+        System.out.printf(Locale.ROOT, "| %s | %.0f (%.0f-%.0f) | %.0f (%.0f-%.0f) | %.2f |%n", name,
                 median(j), j[0], j[j.length - 1], median(p), p[0], p[p.length - 1], median(j) / median(p));
     }
 

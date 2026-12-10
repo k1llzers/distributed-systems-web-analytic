@@ -119,4 +119,26 @@ class OracleTest {
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> new OutcomeRecorder(run))
                 .hasMessageContaining("use a new runId");
     }
+
+    @Test
+    void generatedButUnrecordedEvents_areUnknownNotUnexpected() throws Exception {
+        // Indexes 10-11 were generated (in flight) when the generator stopped: no outcome recorded.
+        Files.writeString(run.resolve("manifest.properties"), "generated=12\n");
+        List<String> rows = new ArrayList<>();
+        for (int i = 0; i < 7; i++) {
+            rows.add(row(i, 1));
+        }
+        rows.add(row(11, 1));
+        Oracle.Report report = Oracle.evaluate(run, stored(rows.toArray(String[]::new)));
+        assertThat(report.pass()).isTrue();
+        assertThat(report.unexpected()).isZero();
+        assertThat(report.unrecorded()).isEqualTo(2);
+        assertThat(report.unrecordedStored()).isEqualTo(1);
+        assertThat(report.exactMatch()).isFalse();
+
+        // Beyond the generated range it is still unexpected.
+        Oracle.Report beyond = Oracle.evaluate(run, stored(row(0, 1), row(12, 1)));
+        assertThat(beyond.unexpected()).isEqualTo(1);
+        assertThat(beyond.pass()).isFalse();
+    }
 }
