@@ -633,3 +633,356 @@ Final post-review validation, after explicitly mapping all analytics metadata Da
   snapshot guarantee, and inconsistent payload retries remain unsupported.
 - No remaining blocker for S04 1x1 DB/API acceptance. S04 is ready for S05 development, with actual
   two-shard acceptance and Rinat's assembled end-to-end handoff still pending. No later stage is done.
+
+## S05 — ClickHouse sharding baseline 2x1
+
+Date: 2026-12-10 (Europe/Kiev). Status: **storage implementation, real T14 and storage/Analytics
+T15 PASS**. Joint Processor/Kafka offset and automatic drain acceptance remains **NOT RUN**.
+S06 replication and the experimental eventId key are deliberately not implemented.
+
+### Starting state and preserved ownership
+
+Reviewed AGENTS.md, SASHA.md, SPEC.md, docs/01–05, both implementation notes, S03 assets,
+S04 Analytics code/SQL/tests, Processor writer/configuration/integration fixtures and root
+Compose/.env.example context. Initial status was only `?? SASHA.md`; complete tracked unstaged
+and staged diffs were empty. S01–S04 are present in the baseline and preserved unchanged.
+Git commands use per-command safe.directory; no global Git configuration was changed.
+SASHA.md remains untracked and unchanged because the explicit write scope excludes it.
+
+Only the following S05 files are new, plus this appended English-language section:
+
+- `compose.clickhouse-sharded.yaml`: standalone storage/test profile; three services, pinned
+  clickhouse/clickhouse-server:25.8.33.6, no published DB ports, two healthy init dependencies,
+  distinct project-scoped shard data/log volumes with no single-profile volume reuse.
+- `infra/clickhouse/sharded/cluster.xml`: identical configuration mounted on both nodes;
+  analytics_cluster has exactly two weight=1 shard blocks, one replica each, native port 9000,
+  internal_replication=false. The shared env cluster secret preserves initial_user on remote
+  execution, retaining separate writer/reader privileges instead of an admin forwarding user.
+- `infra/clickhouse/sharded/init.sh`: bounded authenticated polling of BOTH nodes before DDL,
+  sequential idempotent local schema/users/roles/grants/settings/verification on each node.
+  set -euo pipefail and bounded client processes propagate partial-init failure, with final
+  success printed only after both nodes complete. Rerun after fixing failure before traffic;
+  initialization is not atomic across nodes, a migration, or general role reconciliation.
+- `infra/clickhouse/sharded/verify-schema.sql`: checks two weighted shard endpoints and exact
+  local/Distributed columns, engines, monthly partition, sorting and websiteId sharding keys.
+- `infra/clickhouse/sharded/README.md`: startup/stop/test commands, credential contract,
+  limitations and exact Rinat integration/offset-failure handoff.
+- `analytics-service/src/test/java/com/example/webanalytics/analytics/ClickHouseShardingIT.java`:
+  two real pinned ClickHouse nodes with production assets and real PostgreSQL, idempotent init,
+  per-node metadata/effective settings and role smoke, T14 routing/golden/replay, T15 failed
+  write/four endpoint 503/recovery/explicit whole-batch replay. No mock storage or Processor copy.
+- `docs/implementation-notes-sasha.md`: this S05 record; all preceding records retained.
+
+The S03 schema.sql/bootstrap/access XML and 1x1 profile are reused unchanged. Both nodes get
+identical analytics.events_local and analytics.events. Coordinator URL is unchanged:
+`jdbc:clickhouse://clickhouse-1:8123/analytics`. Distributed engine remains
+`Distributed(analytics_cluster, analytics, events_local, cityHash64(toString(website_id)))`.
+All ten columns/types, PARTITION BY and ORDER BY are exactly S03. Writer/reader only receive
+INSERT/SELECT respectively on the two business tables, without grant option, DDL or access
+management; init/admin stays separate. Defaults are synthetic, no real secrets added.
+
+Root Compose/README/Gradle/catalog/.env.example, event-contracts/Collector/Processor,
+Kafka/HAProxy, other repositories and external systems were not changed. No commit, push,
+PR, deployment, external message, volume deletion or destructive Docker operation occurred.
+
+### T14 actual evidence
+
+`ClickHouseShardingIT`: 2 tests, 0 failures/errors/skipped, test time 84.251s;
+BUILD SUCCESSFUL in 2m 27s. The test computes cityHash64 in ClickHouse over a stable bounded
+UUID sequence; it then proves physical routing by separate events_local queries on EACH node.
+It does not infer the target merely from a UUID literal or read only the Distributed table.
+
+- Site A `00000000-0000-4000-8000-000000005100`: actual hash modulo 2 = 0;
+  local counts after first batch 7/0, after replay 14/0.
+- Site B `00000000-0000-4000-8000-000000005201`: actual hash modulo 2 = 1;
+  local counts 0/1 then 0/2. Both shards are occupied; no website spans shards.
+- Distributed global totals: first raw=8, logical distinct (website_id,event_id)=7;
+  replay raw=16, logical=7. The window excludes A's upper-bound event.
+- All four A endpoints match docs/04 golden expectations before/after replay: summary
+  5/3/2/3/1, /p=2 and /=1, hour/day 3 views and 2 visitors, UA=2 and PL=1.
+  B summary is independently 1/1/1/1/0. Immutable duplicates do not change logical totals.
+- Per-node verification checks system.clusters and system.columns/tables; real INSERT,
+  Distributed/forced-remote SELECT, denied writer SELECT/DDL and reader INSERT/DDL,
+  settings constraints and effective writer 0/1/0 pass. Compose node 2 users and grants
+  were also queried directly: analytics_reader_role SELECT and analytics_writer_role INSERT
+  only on events/events_local, grant_option=0; bootstrap/init remain separate users.
+
+### T15 actual evidence and boundary
+
+Target site `00000000-0000-4000-8000-000000005401` is selected by actual server hash modulo 2=1
+and physically proven local=0/1 BEFORE pausing the fixture's second shard. A mixed-shard batch
+uses that site and a separately selected shard-1 website. Writer effective settings 0/1/0 are
+asserted by this suite and constrained by initialized credentials.
+
+With only the test's shard 2 paused, synchronous prepared batch INSERT throws SQLException
+within the asserted 40-second bound; all four Analytics endpoints for the required target site
+return sanitized 503 STORAGE_UNAVAILABLE, never partial 200. The node is unpaused in finally;
+bounded Awaitility recovery succeeds, then the exact whole batch is explicitly replayed.
+Observed recovery raw rows were good=2, bad=2, with exact logical summary=1 for each website
+and no cross-shard rows. The test allows extra physical rows from an unknown/partial attempt;
+this run did not observe extra rows beyond initial insertion and successful replay.
+
+This is real storage/API fault evidence, NOT a Kafka offset or automatic Processor retry test.
+No Processor module was edited or duplicated. Full T15 requires the joint handoff below.
+
+### Commands and validation
+
+Used gradle-test-runner and the checked-in Windows wrapper, existing cached Gradle 8.14.3,
+process-local GRADLE_USER_HOME and offline resolution; no wrapper/distribution/JDK download.
+Sandbox-only Docker access was denied by its named-pipe permissions; approved host access
+reported Docker Engine 29.10.1 and enabled all runtime checks below.
+
+From the repository root:
+
+```powershell
+$env:GRADLE_USER_HOME = 'C:\Users\m2633\.gradle'
+docker info --format '{{.ServerVersion}}'
+.\gradlew.bat test -PanalyticsPostgresIntegration=true --tests 'com.example.webanalytics.analytics.ClickHouseShardingIT' -x :event-contracts:test -x :event-collector:test -x :event-processor:test -x :load-tests:test --offline '-Dorg.gradle.java.installations.auto-download=false'
+
+docker compose -f compose.clickhouse-sharded.yaml -p sasha-s05-20261210 config --quiet
+docker compose -f compose.clickhouse-sharded.yaml -p sasha-s05-20261210 up -d --wait --wait-timeout 150 clickhouse-1 clickhouse-2
+docker compose -f compose.clickhouse-sharded.yaml -p sasha-s05-20261210 run --rm clickhouse-init
+# Repeated successfully to check idempotency.
+docker compose -f compose.clickhouse-sharded.yaml -p sasha-s05-20261210 run --rm clickhouse-init
+docker compose -f compose.clickhouse-sharded.yaml -p sasha-s05-20261210 run --rm --entrypoint /bin/bash clickhouse-init /opt/analytics/smoke.sh
+docker compose -f compose.clickhouse-sharded.yaml -p sasha-s05-20261210 run --rm --entrypoint /bin/bash clickhouse-init -n /opt/analytics/sharded/init.sh
+docker compose -f compose.clickhouse-sharded.yaml -p sasha-s05-20261210 down
+docker volume inspect sasha-s05-20261210_clickhouse-shard-1-data sasha-s05-20261210_clickhouse-shard-2-data sasha-s05-20261210_clickhouse-shard-1-logs sasha-s05-20261210_clickhouse-shard-2-logs --format '{{.Name}}'
+docker compose -f compose.clickhouse-single.yaml -p sasha-s03-config-only config --quiet
+```
+
+All listed commands exited 0. The project name was confirmed unused before startup. Both
+nodes became healthy; both init runs completed on BOTH nodes, smoke and bash syntax passed.
+Rendered Compose/XML assertions passed for three services, exact pin, no host DB ports,
+2x1 equal weights/internal_replication=false and distinct shard data volumes. All four named
+Compose volumes remain after down. No existing Compose project was stopped or modified.
+
+Two diagnostic-only commands initially failed: a grants query had incorrect shell quote
+escaping, and a PowerShell rendered-service count used a collection property incorrectly.
+Both were corrected and the read-only checks passed. No test or init failure was hidden.
+
+Official syntax/semantics were checked against the
+[Distributed engine documentation](https://clickhouse.com/docs/reference/engines/table-engines/special/distributed),
+including cluster secret/initial_user, weights, non-replicated forwarding and skip behavior;
+pinned-server tests, rather than documentation alone, establish the results above.
+
+### NOT RUN, blockers, rollout risks, and Rinat handoff
+
+- **NOT RUN:** assembled register -> Collector -> Kafka -> real Processor -> ClickHouse ->
+  Analytics run, committed-offset/no-commit during failed storage and automatic post-recovery
+  drain. Root Compose still only defines Kafka, and module/build/root integration belongs to
+  Rinat. No claim that full T15 passed end-to-end is made. Full multi-module suite, load/
+  performance experiments, S06 replication, S07 oracle generator and S08 dashboards are NOT RUN.
+- **No storage runtime environment blocker remains.** Full T15 is an ownership/integration
+  handoff: integrate both storage nodes and applications on one network; retain separate fresh
+  volumes, health gates and successful init completion; map reader/writer env pairs; preserve
+  endpoint/columns/0/1/0/retry=0 and Processor timeout <=30000 ms. Add exact commands to root README.
+- Rinat must run a fresh Kafka dataset/group, prove a target site on shard 2 using events_local
+  on both nodes, capture committed offsets, pause only that test shard, publish the target/mixed
+  batch, and show offsets do not cross the failed batch. Restore shard, await committed lag=0
+  on ALL partitions with a deadline, compare logical IDs with accepted/submitted IDs and four
+  Analytics expectations; record raw rows/duplicates separately per shard. Explicit test replay
+  here cannot substitute for this automatic retry/offset evidence.
+- Rollout risks: no automatic data migration/resharding; never reuse 1x1 data in 2x1 or these
+  volumes in S06. Init reconciles grants before traffic and may leave partial setup on failure;
+  fix and rerun, never treat it as success. Coordinate credential/cluster-secret restarts.
+  Single coordinator and each non-replicated shard are SPOFs; no HA, physical exactly-once,
+  cross-shard atomic insert, disk-loss protection or load/performance guarantee is claimed.
+  Website locality can create a hot shard; retries may increase raw rows.
+- Ready to START S06 independently: schema/endpoint/role and S05 storage correctness are stable.
+  S06 must introduce a separately isolated fresh 1x2/Keeper topology; it is not implemented here.
+
+### Final 1x1 regression and scope review
+
+After the S05 pass, ran the unchanged real S03/S04 suites with the same offline cached wrapper:
+
+```powershell
+.\gradlew.bat test -PanalyticsPostgresIntegration=true --tests 'com.example.webanalytics.analytics.ClickHouseStorageIT' --tests 'com.example.webanalytics.analytics.AnalyticsClickHouseIT' -x :event-contracts:test -x :event-collector:test -x :event-processor:test -x :load-tests:test --offline '-Dorg.gradle.java.installations.auto-download=false'
+git -c safe.directory=C:/Users/m2633/IdeaProjects/distributed-systems-web-analytic diff --check
+git -c safe.directory=C:/Users/m2633/IdeaProjects/distributed-systems-web-analytic status --short
+```
+
+**PASS:** BUILD SUCCESSFUL in 2m 5s; XML reports confirm AnalyticsClickHouseIT=7 and
+ClickHouseStorageIT=2 tests, all with zero failures/errors/skipped. This includes the 1x1 golden,
+duplicate/boundary/isolation checks, real DB outages/recovery and S03 roles/prepared bindings.
+The standalone unit/web suite was NOT RUN again because production Analytics/S03 files did not
+change. The new test compiled successfully; only the existing Spring strict-JSON overload
+produced a deprecation notice. No dependency or root-build change was needed.
+
+Gradle replaces test-task XML outputs on later runs, so the actual S05 XML was preserved locally
+at `analytics-service/build/s05-evidence/TEST-com.example.webanalytics.analytics.ClickHouseShardingIT.xml`
+(ignored build output), while the final standard test-results/test directory contains the 9
+regression results. The S05 report records both evidence lines quoted above.
+
+Final static checks passed: rendered 1x1 config, git diff --check, new-file whitespace scan,
+English-only S05 notes, preservation of the full earlier notes prefix, exact authorized-path
+review and final status. Tracked diff is only the appended notes; all six new S05 files are
+untracked for review, as is the preserved pre-existing SASHA.md. Nothing was staged or committed.
+
+### S05 review follow-up — fresh recovery IDs and real Processor/Kafka T15
+
+Date: 2026-12-10 (Europe/Kiev). This follow-up addresses review findings P2 (pre-existing
+recovery IDs) and P1 (missing real Processor offset/retry acceptance). Final execution results
+are recorded below; the original S05 notes above remain a historical record, not new evidence.
+
+#### Changes and preserved ownership
+
+Initial tracked changes were only the previous S05 notes; the sharded profile/assets/test and
+SASHA.md were already untracked. Saved pre-edit snapshots and SHA-256 hashes of protected
+tracked files before editing. S01–S04 production code/assets and the entire Processor module
+remain unchanged. No root Compose/README/Gradle/catalog/env, contracts, Collector, Kafka or
+HAProxy source/configuration was edited. No commit, push, PR or external message was made.
+
+- `ClickHouseShardingIT.java`: the storage recovery test now inserts only a separate probe
+  (event 50, before the analytics window) before outage. Failed batch IDs 51/52 are asserted
+  absent beforehand. After recovery/replay, exact logical ID sets are asserted separately on
+  BOTH events_local tables and on the Distributed table. Probe presence cannot satisfy the
+  new-event recovery assertions. The explicit storage replay remains separate from the real
+  automatic-retry scenario.
+- `ProcessorShardFailureScenario.java`: new Analytics-owned test orchestration invoked by a
+  third test in ClickHouseShardingIT. Starts a real pinned Kafka 3.9.2 fixture/topic initialized
+  by the unchanged production Kafka script, and the real EventProcessorApplication in a
+  separate Spring context. Uses its production writer/listener/configuration/error handler;
+  no mocked writer, alternate retry algorithm or copied Processor implementation.
+- `analytics-service/build.gradle.kts`: adds only testImplementation dependencies on the real
+  Processor, event-contracts, existing pinned Spring Kafka and Testcontainers Kafka. Analytics
+  production dependencies are unchanged. This recompiles the actual unchanged Processor source
+  instead of relying on stale build classes. The test loads Processor's actual YAML explicitly
+  because both services have a classpath application.yaml. Flyway is disabled only in the
+  separate Processor fixture context because Analytics' test classpath contains Flyway; actual
+  service files are not changed.
+- `infra/clickhouse/sharded/README.md`: documents the new automated full T15 and its boundaries;
+  root deployment/HTTP ingestion smoke remains Rinat's handoff, not the local Kafka retry test.
+- `docs/implementation-notes-sasha.md`: this appended English-language follow-up.
+
+#### Full T15 protocol and oracle
+
+Use fresh disposable ClickHouse/PostgreSQL/Kafka fixtures and a fresh consumer group. Compute
+website hash on ClickHouse, then let the REAL Processor write two separate out-of-window probes
+from Kafka. Wait for committed offsets to equal log ends on all six partitions and assert exact
+probe IDs on their respective local shards, proving the failing target actually lives on shard 2.
+Verify writer 0/1/0 on the real Processor datasource, BATCH ack mode and synchronous commits.
+
+Stop only the listener to preload one controlled mixed-shard poll batch. Pause fixture shard 2,
+publish 12 canonical Protobuf records (10 unique NEW events, plus two immutable duplicates) to
+partition 0, and start the unchanged production listener. Partition 0 deliberately provides one
+controlled failed-batch commit boundary; all six partitions' offsets are still checked. Await at
+least TWO failed production INSERT attempts, asserting committed offsets stay at baseline and
+successful-write metrics do not advance. All four required-shard Analytics endpoints must return
+503, with offsets checked again during outage.
+
+Recovery only unpauses shard 2. There is no manual INSERT, republish, seek or listener restart
+between recovery and drain. Await production automatic retry/commit to the captured log ends on
+ALL partitions. Immediately after commit, assert exact local logical IDs on each shard and their
+Distributed union: missing=0, unexpected=0; no storage-visibility polling can hide an early commit.
+Assert all four endpoints for BOTH websites, with 5 logical events/views each, 1 visitor/session,
+0 purchases and correct page/country/time bucket results. Count physical rows and duplicates
+separately; partial/unknown writes can increase raw rows. Always unpause in finally before
+Processor context shutdown. Every readiness/assertion wait is bounded; no fixed sleeps are added.
+
+The accepted input for this scenario means Kafka ACKs. Collector/HTTP 202, a deployed root Compose
+vertical slice, multiple processors/rebalance/load and replication remain separate work.
+
+#### Focused executions — actual results
+
+Applied the gradle-test-runner skill: only the checked-in Windows wrapper and the existing
+Gradle distribution, with toolchain downloads disabled. Docker Engine 29.10.1 was available
+through approved host access. No wrapper/distribution/JDK was downloaded or replaced.
+
+The first focused offline attempt stopped BEFORE test execution because the owner's cache
+lacked `com.google.protobuf:protoc:4.36.2`. Ran the same command without --offline to resolve
+pinned project dependencies (not Gradle/JDK); compilation and the focused storage test then
+passed. Subsequent commands use --offline again. No version or root build change was made.
+
+From the repository root, with process-local GRADLE_USER_HOME:
+
+```powershell
+$env:GRADLE_USER_HOME = 'C:\Users\m2633\.gradle'
+# Initial offline attempt failed at generateProto; repeat below resolved pinned dependencies.
+.\gradlew.bat test -PanalyticsPostgresIntegration=true --tests 'com.example.webanalytics.analytics.ClickHouseShardingIT.T15_targetShardFailureRejectsWriteAndAllEndpointsThenWholeBatchRetry' -x :event-contracts:test -x :event-collector:test -x :event-processor:test -x :load-tests:test '-Dorg.gradle.java.installations.auto-download=false'
+.\gradlew.bat test -PanalyticsPostgresIntegration=true --tests 'com.example.webanalytics.analytics.ClickHouseShardingIT.T15_realProcessorKeepsOffsetsAndAutomaticallyRetriesAfterShardRecovery' -x :event-contracts:test -x :event-collector:test -x :event-processor:test -x :load-tests:test --offline '-Dorg.gradle.java.installations.auto-download=false'
+```
+
+- **PASS, P2 storage recovery:** BUILD SUCCESSFUL in 2m 38s; XML confirms 1 test, zero
+  failures/errors/skipped, test duration 90.068s. Actual target site ends in 005401, probe=50;
+  fresh IDs 51/52 absent before fault and exact recovered local/global sets after replay.
+  Observed raw good=1, bad=2 including the probe, window logical=1+1. New IDs rather than a
+  pre-existing batch now establish recovery correctness.
+- **PASS, P1 real Kafka/Processor T15:** BUILD SUCCESSFUL in 3m 12s; XML confirms 1 test,
+  zero failures/errors/skipped, test duration 135.31s. Target site ends in 005600 and its probe
+  was physically only on shard 2. The REAL Processor datasource reports writer user and 0/1/0.
+  Baseline committed offsets: partition 0=2, partitions 1–5=0. During outage 12 records were
+  ACKed by Kafka; log ends became partition 0=14, others=0. After 7 failed production INSERT
+  attempts, committed offsets STILL equaled baseline (2/0/0/0/0/0); all four target API
+  queries returned 503. Successful-write metrics did not advance while storage failed.
+  After unpause alone, automatic retry reached offsets 14/0/0/0/0/0, exactly the captured ends;
+  lag=0 on all six partitions. Exact local logical sets=6/6 including separate probes;
+  Distributed union exact, missing=0 and unexpected=0. Window logical=5+5; raw rows=7/7,
+  physical duplicates=2 (the two intentional repeated records). This run did not observe
+  additional physical retry rows, but the assertions correctly allow partial/unknown outcomes.
+  Successful-write counter advanced by the 12 queued records and poison count stayed zero.
+  All four Analytics endpoints for BOTH sites matched the oracle. No manual replay occurred.
+
+Focused XML evidence is preserved in ignored local build output at:
+`analytics-service/build/s05-review-evidence/storage-recovery.xml` and `processor-t15.xml`.
+The full T15 NOT RUN boundary in the original S05 record is superseded by this actual execution.
+
+#### Combined regression, final checks and current acceptance status
+
+After both focused passes, ran the complete relevant S03–S05 real integration selection to
+check coexistence, the fresh-ID recovery, T14, and test-classpath effects on unchanged 1x1 code:
+
+```powershell
+.\gradlew.bat test -PanalyticsPostgresIntegration=true --tests 'com.example.webanalytics.analytics.ClickHouseShardingIT' --tests 'com.example.webanalytics.analytics.ClickHouseStorageIT' --tests 'com.example.webanalytics.analytics.AnalyticsClickHouseIT' -x :event-contracts:test -x :event-collector:test -x :event-processor:test -x :load-tests:test --offline '-Dorg.gradle.java.installations.auto-download=false'
+```
+
+**PASS:** BUILD SUCCESSFUL in 5m 42s; XML reports confirm 12 tests, zero failures/errors/skipped:
+ClickHouseShardingIT=3, ClickHouseStorageIT=2, AnalyticsClickHouseIT=7. Both T15 scenarios passed
+again; full Processor outage again observed 7 write failures, offsets 2 -> 2 -> 14, exact local
+sets and automatic drain, raw=7/7 and physical duplicates=2. T14 still proves site A rows=14/0,
+site B=0/2, global raw=16/logical=7 and golden endpoints. All prior S03/S04 1x1 integration
+checks passed unchanged. Full integration XML is retained locally in the ignored directory
+`analytics-service/build/s05-review-evidence/integration/` before later Gradle output replacement.
+
+Read-only config commands also passed (exit 0; no Compose project was started or changed in
+this follow-up):
+
+```powershell
+docker compose -f compose.clickhouse-sharded.yaml -p sasha-s05-review-config config --quiet
+docker compose -f compose.clickhouse-single.yaml -p sasha-s03-review-config config --quiet
+```
+
+Current review status: **P1 and P2 CLOSED by real executions**, including new-event recovery,
+real Processor no-commit across failed batch, automatic retry/drain, exact IDs on each shard
+and Analytics correctness. The earlier S05 full-T15 NOT RUN limitation is now superseded.
+No remaining blocker for these review findings. This certifies the isolated reproducible
+Kafka/Processor/storage/Analytics fault path, not an already integrated root deployment.
+
+Remaining **NOT RUN**: HTTP register -> Collector JSON/Protobuf -> Kafka -> Processor -> API
+through the assembled root Compose deployment, full multi-module test suite, multi-processor
+rebalance/load/performance scenarios and S06 replication. Root services/network/startup gating
+and root README still belong to Rinat. Existing production rollout risks remain: coordinator/
+shards are SPOFs, fresh topology volumes must stay separate, credentials/settings must match,
+partial/unknown physical writes can duplicate rows, and retries assume immutable logical IDs.
+No production code/configuration change or new rollout migration is introduced by this follow-up.
+
+Final unit/web command and actual result:
+
+```powershell
+.\gradlew.bat test --tests 'com.example.webanalytics.analytics.*Test' -x :event-contracts:test -x :event-collector:test -x :event-processor:test -x :load-tests:test --offline '-Dorg.gradle.java.installations.auto-download=false'
+```
+
+**PASS:** BUILD SUCCESSFUL in 29s; 23 tests, zero failures/errors/skipped (AnalyticsHttp=4,
+AnalyticsRepository=4, AnalyticsValidation=3, WebsiteHttp=6, WebsitePostgresUnavailable=1,
+WebsiteValidation=5). The existing unavailable-PostgreSQL fixture emitted a Hikari shutdown
+executor timeout warning; it did not fail the test/build. Unit XML is retained in
+`analytics-service/build/s05-review-evidence/unit/`.
+
+Final checks: git diff --check, changed/new-file whitespace, English follow-up text, exact
+pre-existing notes prefix preservation, SHA-256 comparison of all protected tracked files,
+full follow-up diff/source review, authorized-path guard and final git status passed. No
+Testcontainers fixtures remained after completion. No persistent volume was deleted and no
+existing Compose project was touched. Only Analytics test dependencies/tests, sharded storage
+README and this notes append changed in the follow-up; earlier S05 assets remain for review.
+SASHA.md is still the pre-existing untracked file. Nothing was staged or committed. S06 is
+not implemented; isolated replication work can start using fresh separate topology volumes.
