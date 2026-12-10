@@ -13,10 +13,15 @@ import com.example.webanalytics.contracts.proto.WebEvent;
 import com.example.webanalytics.processor.config.KafkaListenerConfiguration;
 import io.micrometer.core.instrument.DistributionSummary;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.Statement;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -34,7 +39,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.actuate.health.HealthEndpoint;
 import org.springframework.boot.actuate.health.Status;
+import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.kafka.listener.MessageListenerContainer;
 import org.springframework.test.annotation.DirtiesContext;
@@ -54,7 +61,8 @@ import org.testcontainers.kafka.KafkaContainer;
  */
 @Tag("integration")
 @Testcontainers
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@AutoConfigureObservability(tracing = false) // tests disable metrics export by default; keep /actuator/prometheus
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class ProcessorClickHouseIT {
 
@@ -104,6 +112,9 @@ class ProcessorClickHouseIT {
 
     @Autowired
     HealthEndpoint healthEndpoint;
+
+    @LocalServerPort
+    int port;
 
     @Test
     void everyColumnIsStoredExactly() throws Exception {
@@ -248,9 +259,20 @@ class ProcessorClickHouseIT {
     }
 
     @Test
-    void readyWhenClickHouseIsReachableAndTheListenerConsumes() {
+    void readyWhenClickHouseIsReachableAndTheListenerConsumes() throws Exception {
         startListener();
         ItSupport.await("readiness UP", () -> healthEndpoint.healthForPath("readiness").getStatus().equals(Status.UP));
+        // Over real HTTP, as Compose healthchecks and Prometheus use it (Actuator on server.port).
+        HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
+        HttpResponse<String> readiness = http.send(HttpRequest.newBuilder(
+                URI.create("http://127.0.0.1:" + port + "/actuator/health/readiness")).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(readiness.statusCode()).isEqualTo(200);
+        HttpResponse<String> metrics = http.send(HttpRequest.newBuilder(
+                URI.create("http://127.0.0.1:" + port + "/actuator/prometheus")).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(metrics.statusCode()).isEqualTo(200);
+        assertThat(metrics.body()).contains("processor_listener_running", "processor_batch_duration_seconds");
     }
 
     // --- helpers ---

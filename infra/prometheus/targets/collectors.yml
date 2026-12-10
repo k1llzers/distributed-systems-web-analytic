@@ -1,0 +1,5 @@
+# Scrape targets (file_sd); compose overlays mount a *-single.yml file over the default one.
+- targets: ["collector-1:8080"]
+  labels: {instance: collector-1}
+- targets: ["collector-2:8080"]
+  labels: {instance: collector-2}

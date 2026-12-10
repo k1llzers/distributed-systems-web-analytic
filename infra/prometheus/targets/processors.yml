@@ -1,0 +1,5 @@
+# Scrape targets (file_sd); compose overlays mount a *-single.yml file over the default one.
+- targets: ["processor-1:8080"]
+  labels: {instance: processor-1}
+- targets: ["processor-2:8080"]
+  labels: {instance: processor-2}

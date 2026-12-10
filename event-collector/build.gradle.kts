@@ -18,12 +18,12 @@ dependencies {
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 
-// Version-free name so the Dockerfile does not depend on the project version.
+// Version-free name: the Compose build passes it to infra/docker/app.Dockerfile as APP_JAR.
 tasks.bootJar {
     archiveFileName.set("event-collector.jar")
 }
 
-// The HAProxy/Collector integration test (T17/T18) builds the image from the Dockerfile.
+// The HAProxy/Collector integration test (T17/T18) builds the image from infra/docker/app.Dockerfile.
 tasks.named("integrationTest") {
     dependsOn(tasks.bootJar)
 }

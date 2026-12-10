@@ -478,7 +478,7 @@ Wiring HAProxy and `collector-1/2` into the root `compose.yaml` / `compose.singl
   (503/network error) by design — no POST retries; clients retry with the same eventId.
 - Root Compose services (`haproxy`, `collector-1/2`, sysctl, read-only config mount, single overlay) → R08.
 
-## R08 — skipped for now (user decision, 2026-12-10)
+## R08 — first deferred (user decision, 2026-12-10; superseded by "R08 — root Compose" below)
 
 Root Compose integration waits for Sasha's storage: ClickHouse 1×1 + PostgreSQL Website API are on the unmerged
 branch `origin/feature/clickhouse-single-node-storage`; 2×1 (S05), Analytics queries (S04) and an Analytics
@@ -558,3 +558,82 @@ processor-2 ↔ 3–5, see R09 below).
 - Replace `export-stored.sh` by Sasha's adapter when S07 lands; per-replica oracle for 1×2 is hers.
 - Real E1–E4 runs need the root Compose (R08) and the 2×1 storage (S05).
 - Gatling runs on the same host as the system under test: measure and report its CPU share in R10.
+
+## R08 — root Compose, scaling overlays, observability
+
+**Status:** done for app scaling and observability on **1×1 storage**; default **2×1 storage is blocked on S05**
+(Sasha). Branch `feature/compose-integration` = `feature/load-tests` + `origin/main` (Sasha's PRs #4–#7).
+
+### Files
+
+- `compose.yaml` — kafka + kafka-init, haproxy (127.0.0.1:8080), collector-1/2, processor-1/2 (writer user,
+  `stop_grace_period: 60s`), analytics (127.0.0.1:8081, reader user), prometheus (9090), grafana (3000); healthchecks
+  on every long-running service (apps: `curl` readiness), dependencies on healthy/`service_completed_successfully`
+  one-shots; persistent volumes; storage via `include:` of Sasha's files (no duplicated storage definitions):
+  `${STORAGE_COMPOSE_FILE:-compose.clickhouse-single.yaml}` and `infra/postgres/compose.yaml`.
+- `compose.single.yaml`, `compose.collector-single.yaml`, `compose.processor-single.yaml` — `scale: 0` for the
+  second instance, HAProxy `haproxy-single.cfg`, Prometheus `targets/*-single.yml` mounted over the defaults.
+- `infra/docker/app.Dockerfile` — one runtime Dockerfile for all three services (build context
+  `<module>/build/libs`, arg `APP_JAR`); replaces `event-collector/Dockerfile` (the T17/T18 IT now builds from it).
+  No file in Sasha's module was added or changed (her jar name is passed as `APP_JAR`).
+- `infra/prometheus/prometheus.yml` + `targets/*.yml` (file_sd), `infra/grafana/provisioning/*`,
+  `infra/grafana/dashboards/web-analytics.json` (21 panels: ingestion rate/status/latency p95/p99, publish/decode
+  p95, body bytes by format, HAProxy responses + servers UP; rows written, batch size avg/max, INSERT p95/p99,
+  end-to-end p95, failed write attempts, poison records, consumer-reported lag, listener state; Analytics
+  requests/latency; heap, process CPU).
+- `scripts/smoke.sh` (shared smoke) and `load-tests/.../GoldenSmoke` (`:load-tests:goldenSmoke`).
+- `.env.example` — `STORAGE_COMPOSE_FILE`, host ports, `APP_HEAP_MAX`; README — exact startup/smoke/overlay/
+  teardown/troubleshooting commands.
+
+### Bug found and fixed (R05 Processor)
+
+The Processor had Actuator but **no web starter → no HTTP server**: readiness/liveness/`/actuator/prometheus`
+were unreachable (docs/03 requires them on 8080). In-process health tests and the R09 throwaway stack (no Processor
+healthcheck) did not catch it. Fix: `spring-boot-starter-web` (Spring MVC, serves Actuator only);
+`ProcessorClickHouseIT` now checks `GET /actuator/health/readiness` = 200 and the Prometheus scrape over real HTTP
+(`@AutoConfigureObservability`: tests disable metrics export by default); the T12 child JVM gets `--server.port=0`.
+
+### Decisions / deviations (for review)
+
+- **Default storage is 1×1, not 2×1**, until Sasha's 2×1 storage file exists (switch = `STORAGE_COMPOSE_FILE`,
+  fresh project/volumes). Documented in README; no 2×1 claim is made.
+- Prometheus targets via **file_sd per topology**, not DNS SD: with DNS SD a missing name (scaled to 0) made the
+  whole job refresh fail, Prometheus kept the stale target (`down`) and logged errors every 10 s — observed, then
+  replaced. `honor_labels: true` keeps the apps' `instance` tag (no duplicate `exported_instance`).
+- `scale: 0` overlays instead of profiles: the default needs both instances without extra flags.
+- ClickHouse/Kafka have no Prometheus scrape: Sasha's storage config exposes no metrics endpoint ("storage
+  targets" open, hers to add); committed group lag comes from the broker CLI (`wait-for-drain.sh`), the dashboard
+  shows only the consumer-reported in-flight lag and says so. Analytics publishes no latency histogram and no
+  `analytics.query.*` meters yet (Sasha's S08) → dashboard shows avg/max.
+- Container CPU/RAM not in Prometheus (docs: docker stats sampling, R10).
+
+### Verification (actual, 2026-12-09/10, project `-p r08-verify`, torn down with its volumes afterwards)
+
+- `docker compose config --quiet` for default + 3 overlays; rendered services/scales/mounts/ports checked
+  (only 127.0.0.1:8080/8081/9090/3000). Without `.env`: clear `POSTGRES_PASSWORD` error.
+- `./gradlew bootJar && docker compose up -d --build --wait` → exit 0, all 11 long-running services healthy,
+  `kafka-init`/`clickhouse-init` Exited (0).
+- Every topology at runtime (bounded polling): HAProxy servers, Prometheus targets (all up, none stale), group:
+  | Overlay | Apps | HAProxy servers | Targets | Partitions |
+  |---|---|---|---|---|
+  | default | c1 c2 p1 p2 | 2 | 6 up | p1: 0–2, p2: 3–5 (**T13**) |
+  | single | c1 p1 | 1 | 4 up | p1: 0–5 |
+  | processor-single | c1 c2 p1 | 2 | 5 up | p1: 0–5 |
+  | collector-single | c1 p1 p2 | 1 | 5 up | p1: 0–2, p2: 3–5 |
+- `scripts/smoke.sh` → PASS: **golden dataset end to end** (sites A/B/C registered, 8 POSTs shuffled, JSON +
+  Protobuf, e2 retried with the same eventId) — all 8 documented results exact after ~0.2 s, unknown site 404;
+  ClickHouse for A in the window: **raw 6, logical 5** (T07 end to end); load smoke 700/700, oracle exact.
+  Also r08-smoke-1 (Protobuf, 50/s, registered sites) 1750/1750 exact; r08-metrics (JSON 100/s) 4500/4500 exact;
+  site sample: summary `totalEvents` 463 = distinct stored rows of that site, country views sum = pageViews.
+- All 26 dashboard queries evaluated against Prometheus: no errors, data for all except error counters (no errors
+  occurred). Grafana provisioned the dashboard in folder "Web Analytics".
+- `docker compose stop processor-2` → listener revoked partitions, consumer stopped, Spring graceful shutdown
+  complete in ~1 s (exit 143 = SIGTERM), well inside the 60 s grace period.
+- `./gradlew clean build integrationTest` → BUILD SUCCESSFUL: unit 194 (contracts 103, collector 40,
+  processor 16, analytics 23, load-tests 12), integration 35 (collector 10, processor 12, analytics 13).
+
+### Open items
+
+- S05 2×1 storage file → set as default `STORAGE_COMPOSE_FILE`, rerun golden/T14/T15 on 2×1 (with Sasha).
+- 1×2 replication profile (S06) → same include mechanism, own project name.
+- Storage metrics targets and Analytics query metrics (Sasha).

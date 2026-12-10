@@ -1,0 +1,15 @@
+# Overlay: one Collector and one Processor (docs/03 "Альтернативні конфігурації"); databases unchanged.
+#   docker compose -f compose.yaml -f compose.single.yaml up -d --build --wait
+# Equivalent to applying compose.collector-single.yaml and compose.processor-single.yaml together.
+services:
+  collector-2:
+    scale: 0
+  processor-2:
+    scale: 0
+  haproxy:
+    volumes:
+      - ./infra/haproxy/haproxy-single.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+  prometheus:
+    volumes:
+      - ./infra/prometheus/targets/collectors-single.yml:/etc/prometheus/targets/collectors.yml:ro
+      - ./infra/prometheus/targets/processors-single.yml:/etc/prometheus/targets/processors.yml:ro

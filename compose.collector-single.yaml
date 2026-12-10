@@ -1,0 +1,12 @@
+# Overlay: ONE Collector (E1 baseline). Use with the default file:
+#   docker compose -f compose.yaml -f compose.collector-single.yaml up -d --build --wait
+# collector-2 gets no container, HAProxy loads the config without collector-2, Prometheus scrapes only collector-1.
+services:
+  collector-2:
+    scale: 0
+  haproxy:
+    volumes:
+      - ./infra/haproxy/haproxy-single.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+  prometheus:
+    volumes:
+      - ./infra/prometheus/targets/collectors-single.yml:/etc/prometheus/targets/collectors.yml:ro

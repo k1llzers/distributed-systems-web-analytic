@@ -56,3 +56,5 @@ registerHelper("registerSites", "com.example.webanalytics.loadtest.RegisterSites
     "Sets up a run (dataset.properties, sites.csv): registers sites via the Website API, or offline ids.")
 registerHelper("oracle", "com.example.webanalytics.loadtest.Oracle",
     "Compares a run's accepted/submitted events with the exported stored events (after lag 0).")
+registerHelper("goldenSmoke", "com.example.webanalytics.loadtest.GoldenSmoke",
+    "End-to-end smoke on a running stack: docs/04 golden dataset through HAProxy, both formats, exact analytics.")

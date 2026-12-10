@@ -1,4 +1,0 @@
-# Only the boot jar is needed in the build context (Dockerfile must stay visible for docker-java/Testcontainers).
-*
-!Dockerfile
-!build/libs/event-collector.jar

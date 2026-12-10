@@ -381,6 +381,7 @@ class ProcessorFailureIT {
                 "--spring.datasource.username=" + CH_USER,
                 "--spring.datasource.password=" + CH_PASSWORD,
                 "--webanalytics.instance-id=processor-crashing",
+                "--server.port=0", // Actuator HTTP server: any free port, never a fixed one on the test host
                 // Lets the group evict the killed member quickly (broker minimum 6 s; default 45 s).
                 "--spring.kafka.consumer.properties.session.timeout.ms=6000",
                 "--spring.kafka.consumer.properties.heartbeat.interval.ms=1000");
