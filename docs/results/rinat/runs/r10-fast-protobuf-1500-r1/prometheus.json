@@ -1,0 +1,254 @@
+[ {
+  "query" : "sum(increase(collector_events_accepted_total[60s]))/60.0",
+  "time" : "1796886348.931",
+  "data" : {
+    "resultType" : "vector",
+    "result" : [ {
+      "metric" : { },
+      "value" : [ 1.796886348931E9, "1499.0726935524929" ]
+    } ]
+  }
+}, {
+  "query" : "sum by (instance) (increase(collector_events_accepted_total[60s]))/60.0",
+  "time" : "1796886348.931",
+  "data" : {
+    "resultType" : "vector",
+    "result" : [ {
+      "metric" : {
+        "instance" : "collector-1"
+      },
+      "value" : [ 1.796886348931E9, "749.1726971889888" ]
+    }, {
+      "metric" : {
+        "instance" : "collector-2"
+      },
+      "value" : [ 1.796886348931E9, "749.899996363504" ]
+    } ]
+  }
+}, {
+  "query" : "histogram_quantile(0.95, sum by (le) (increase(http_server_requests_seconds_bucket{job=\"collector\",uri=\"/api/v1/events\"}[60s])))*1000",
+  "time" : "1796886348.931",
+  "data" : {
+    "resultType" : "vector",
+    "result" : [ {
+      "metric" : { },
+      "value" : [ 1.796886348931E9, "8.27836265899115" ]
+    } ]
+  }
+}, {
+  "query" : "histogram_quantile(0.99, sum by (le) (increase(http_server_requests_seconds_bucket{job=\"collector\",uri=\"/api/v1/events\"}[60s])))*1000",
+  "time" : "1796886348.931",
+  "data" : {
+    "resultType" : "vector",
+    "result" : [ {
+      "metric" : { },
+      "value" : [ 1.796886348931E9, "57.48795061000006" ]
+    } ]
+  }
+}, {
+  "query" : "histogram_quantile(0.95, sum by (le) (increase(collector_publish_duration_seconds_bucket[60s])))*1000",
+  "time" : "1796886348.931",
+  "data" : {
+    "resultType" : "vector",
+    "result" : [ {
+      "metric" : { },
+      "value" : [ 1.796886348931E9, "7.995513505722801" ]
+    } ]
+  }
+}, {
+  "query" : "histogram_quantile(0.95, sum by (le) (increase(collector_decode_duration_seconds_bucket[60s])))*1000",
+  "time" : "1796886348.931",
+  "data" : {
+    "resultType" : "vector",
+    "result" : [ {
+      "metric" : { },
+      "value" : [ 1.796886348931E9, "0.950184374279788" ]
+    } ]
+  }
+}, {
+  "query" : "sum(increase(collector_publish_errors_total[60s]))",
+  "time" : "1796886348.931",
+  "data" : {
+    "resultType" : "vector",
+    "result" : [ ]
+  }
+}, {
+  "query" : "sum(increase(haproxy_backend_http_responses_total{proxy=\"collectors\",code=\"5xx\"}[60s]))",
+  "time" : "1796886348.931",
+  "data" : {
+    "resultType" : "vector",
+    "result" : [ {
+      "metric" : { },
+      "value" : [ 1.796886348931E9, "0" ]
+    } ]
+  }
+}, {
+  "query" : "sum(increase(processor_events_written_total[60s]))/60.0",
+  "time" : "1796886348.931",
+  "data" : {
+    "resultType" : "vector",
+    "result" : [ {
+      "metric" : { },
+      "value" : [ 1.796886348931E9, "1499.4727080984765" ]
+    } ]
+  }
+}, {
+  "query" : "sum by (instance) (increase(processor_events_written_total[60s]))/60.0",
+  "time" : "1796886348.931",
+  "data" : {
+    "resultType" : "vector",
+    "result" : [ {
+      "metric" : {
+        "instance" : "processor-1"
+      },
+      "value" : [ 1.796886348931E9, "748.2999381795703" ]
+    }, {
+      "metric" : {
+        "instance" : "processor-2"
+      },
+      "value" : [ 1.796886348931E9, "751.172769918906" ]
+    } ]
+  }
+}, {
+  "query" : "sum(increase(processor_batch_size_count[60s]))/60.0",
+  "time" : "1796886348.931",
+  "data" : {
+    "resultType" : "vector",
+    "result" : [ {
+      "metric" : { },
+      "value" : [ 1.796886348931E9, "155.4783810320375" ]
+    } ]
+  }
+}, {
+  "query" : "sum(increase(processor_batch_size_sum[60s]))/sum(increase(processor_batch_size_count[60s]))",
+  "time" : "1796886348.931",
+  "data" : {
+    "resultType" : "vector",
+    "result" : [ {
+      "metric" : { },
+      "value" : [ 1.796886348931E9, "9.644252134253305" ]
+    } ]
+  }
+}, {
+  "query" : "max(max_over_time(processor_batch_size_max[60s]))",
+  "time" : "1796886348.931",
+  "data" : {
+    "resultType" : "vector",
+    "result" : [ {
+      "metric" : { },
+      "value" : [ 1.796886348931E9, "670" ]
+    } ]
+  }
+}, {
+  "query" : "sum by (le) (increase(processor_batch_size_bucket[60s]))",
+  "time" : "1796886348.931",
+  "data" : {
+    "resultType" : "vector",
+    "result" : [ {
+      "metric" : {
+        "le" : "1.0"
+      },
+      "value" : [ 1.796886348931E9, "99.27633732135715" ]
+    }, {
+      "metric" : {
+        "le" : "10.0"
+      },
+      "value" : [ 1.796886348931E9, "5579.111967707917" ]
+    }, {
+      "metric" : {
+        "le" : "50.0"
+      },
+      "value" : [ 1.796886348931E9, "9295.974399069059" ]
+    }, {
+      "metric" : {
+        "le" : "100.0"
+      },
+      "value" : [ 1.796886348931E9, "9326.520964398704" ]
+    }, {
+      "metric" : {
+        "le" : "250.0"
+      },
+      "value" : [ 1.796886348931E9, "9328.702861922251" ]
+    }, {
+      "metric" : {
+        "le" : "500.0"
+      },
+      "value" : [ 1.796886348931E9, "9328.702861922251" ]
+    }, {
+      "metric" : {
+        "le" : "750.0"
+      },
+      "value" : [ 1.796886348931E9, "9328.702861922251" ]
+    }, {
+      "metric" : {
+        "le" : "1000.0"
+      },
+      "value" : [ 1.796886348931E9, "9328.702861922251" ]
+    }, {
+      "metric" : {
+        "le" : "+Inf"
+      },
+      "value" : [ 1.796886348931E9, "9328.702861922251" ]
+    } ]
+  }
+}, {
+  "query" : "histogram_quantile(0.5, sum by (le) (increase(processor_batch_duration_seconds_bucket[60s])))*1000",
+  "time" : "1796886348.931",
+  "data" : {
+    "resultType" : "vector",
+    "result" : [ {
+      "metric" : { },
+      "value" : [ 1.796886348931E9, "7.508910146951774" ]
+    } ]
+  }
+}, {
+  "query" : "histogram_quantile(0.95, sum by (le) (increase(processor_batch_duration_seconds_bucket[60s])))*1000",
+  "time" : "1796886348.931",
+  "data" : {
+    "resultType" : "vector",
+    "result" : [ {
+      "metric" : { },
+      "value" : [ 1.796886348931E9, "16.525877456488555" ]
+    } ]
+  }
+}, {
+  "query" : "histogram_quantile(0.99, sum by (le) (increase(processor_batch_duration_seconds_bucket[60s])))*1000",
+  "time" : "1796886348.931",
+  "data" : {
+    "resultType" : "vector",
+    "result" : [ {
+      "metric" : { },
+      "value" : [ 1.796886348931E9, "38.175583621428466" ]
+    } ]
+  }
+}, {
+  "query" : "histogram_quantile(0.95, sum by (le) (increase(processor_end_to_end_duration_seconds_bucket[60s])))*1000",
+  "time" : "1796886348.931",
+  "data" : {
+    "resultType" : "vector",
+    "result" : [ {
+      "metric" : { },
+      "value" : [ 1.796886348931E9, "59.05999412121215" ]
+    } ]
+  }
+}, {
+  "query" : "histogram_quantile(0.99, sum by (le) (increase(processor_end_to_end_duration_seconds_bucket[60s])))*1000",
+  "time" : "1796886348.931",
+  "data" : {
+    "resultType" : "vector",
+    "result" : [ {
+      "metric" : { },
+      "value" : [ 1.796886348931E9, "109.9284067358046" ]
+    } ]
+  }
+}, {
+  "query" : "sum(increase(processor_write_errors_total[60s]))",
+  "time" : "1796886348.931",
+  "data" : {
+    "resultType" : "vector",
+    "result" : [ {
+      "metric" : { },
+      "value" : [ 1.796886348931E9, "0" ]
+    } ]
+  }
+} ]

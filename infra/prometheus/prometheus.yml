@@ -1,0 +1,36 @@
+# Prometheus scrape config (docs/03 §3). Application targets come from file_sd lists that match the topology:
+# compose.yaml mounts targets/collectors.yml and targets/processors.yml (two instances each); the 1-instance
+# overlays mount targets/*-single.yml over them, so a missing instance is never referenced.
+global:
+  scrape_interval: 5s
+  scrape_timeout: 4s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: collector
+    metrics_path: /actuator/prometheus
+    # Apps tag every metric with instance=<APP_INSTANCE_ID>; keep it instead of a duplicate exported_instance.
+    honor_labels: true
+    file_sd_configs:
+      - files: [/etc/prometheus/targets/collectors.yml]
+
+  - job_name: processor
+    metrics_path: /actuator/prometheus
+    honor_labels: true
+    file_sd_configs:
+      - files: [/etc/prometheus/targets/processors.yml]
+
+  - job_name: analytics
+    metrics_path: /actuator/prometheus
+    honor_labels: true
+    static_configs:
+      - targets: [analytics:8080]
+        labels:
+          instance: analytics
+
+  # HAProxy's own exporter: per-server state (UP/DOWN), sessions, HTTP responses by class, queue/timers.
+  - job_name: haproxy
+    static_configs:
+      - targets: [haproxy:8404]
+        labels:
+          instance: haproxy

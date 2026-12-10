@@ -1,0 +1,8 @@
+# Overlay: ONE Processor (E2 baseline): the single consumer of the group owns all 6 partitions.
+#   docker compose -f compose.yaml -f compose.processor-single.yaml up -d --build --wait
+services:
+  processor-2:
+    scale: 0
+  prometheus:
+    volumes:
+      - ./infra/prometheus/targets/processors-single.yml:/etc/prometheus/targets/processors.yml:ro

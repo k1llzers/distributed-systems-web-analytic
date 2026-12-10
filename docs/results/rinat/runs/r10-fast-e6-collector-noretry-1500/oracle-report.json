@@ -1,0 +1,21 @@
+{
+  "runId": "r10-fast-e6-collector-noretry-1500",
+  "verdict": "PASS",
+  "submitted": 112500,
+  "accepted": 111185,
+  "rejected": 0,
+  "unknownOutcome": 1315,
+  "storedLogical": 111191,
+  "rawRows": 111196,
+  "physicalDuplicates": 5,
+  "missing": 0,
+  "unexpected": 0,
+  "unknownStored": 6,
+  "unknownNotStored": 1309,
+  "rejectedStored": 0,
+  "unrecorded": 0,
+  "unrecordedStored": 0,
+  "exactMatch": false,
+  "missingSamples": [],
+  "unexpectedSamples": []
+}

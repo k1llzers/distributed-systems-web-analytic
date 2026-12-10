@@ -1,7 +1,69 @@
-# Default local environment (docs/03 §1). Values come from `.env` (copy `.env.example`);
-# every variable has a default here, so `docker compose up` also works without `.env`.
-# Only HTTP entry points get host ports (127.0.0.1); Kafka is reachable inside the network only.
+# Default local environment (docs/03 §1). Values come from `.env` (copy `.env.example`); PostgreSQL needs
+# POSTGRES_PASSWORD from it. Build the jars first, then start and wait for health:
+#   ./gradlew bootJar && docker compose up -d --build --wait
+# Host ports bind to 127.0.0.1 only: HAProxy (ingest) 8080, Analytics 8081, Prometheus 9090, Grafana 3000.
+# Kafka, ClickHouse, PostgreSQL and every Actuator endpoint stay inside the Compose network.
+#
+# Scaling overlays (independent): compose.single.yaml (1 Collector + 1 Processor),
+# compose.collector-single.yaml, compose.processor-single.yaml — see README.
 name: web-analytics
+
+include:
+  # Storage definitions are owned by storage (Sasha); this project only connects the applications to them.
+  # STORAGE_COMPOSE_FILE selects the topology; each topology needs its own fresh project/volumes (never switch
+  # an existing project's volumes to another shard count or engine). Default: 1×1 until the 2×1 baseline
+  # storage file (S05) exists — see docs/implementation-notes-rinat.md (R08).
+  - path: ${STORAGE_COMPOSE_FILE:-compose.clickhouse-single.yaml}
+  - path: infra/postgres/compose.yaml
+
+x-java-app: &java-app
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "-m", "2", "-o", "/dev/null", "http://127.0.0.1:8080/actuator/health/readiness"]
+    interval: 5s
+    timeout: 3s
+    retries: 30
+    start_period: 30s
+    start_interval: 2s
+
+x-collector: &collector
+  <<: *java-app
+  image: web-analytics/event-collector:local
+  environment: &collector-env
+    APP_INSTANCE_ID: collector
+    JAVA_TOOL_OPTIONS: -Xms256m -Xmx${APP_HEAP_MAX:-512m} -Duser.timezone=UTC
+    KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}
+    KAFKA_TOPIC: ${KAFKA_TOPIC:-web-events.v1}
+    COLLECTOR_MAX_BODY_BYTES: ${COLLECTOR_MAX_BODY_BYTES:-16384}
+    COLLECTOR_SEND_TIMEOUT_MS: ${COLLECTOR_SEND_TIMEOUT_MS:-6000}
+  depends_on:
+    kafka-init:
+      condition: service_completed_successfully
+
+x-processor: &processor
+  <<: *java-app
+  image: web-analytics/event-processor:local
+  environment: &processor-env
+    APP_INSTANCE_ID: processor
+    JAVA_TOOL_OPTIONS: -Xms256m -Xmx${APP_HEAP_MAX:-512m} -Duser.timezone=UTC
+    KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}
+    KAFKA_TOPIC: ${KAFKA_TOPIC:-web-events.v1}
+    KAFKA_GROUP_ID: ${KAFKA_GROUP_ID:-web-event-processors-v1}
+    KAFKA_MAX_POLL_RECORDS: ${KAFKA_MAX_POLL_RECORDS:-1000}
+    KAFKA_RETRY_BACKOFF_MS: ${KAFKA_RETRY_BACKOFF_MS:-1000}
+    CLICKHOUSE_URL: ${CLICKHOUSE_URL:-jdbc:clickhouse://clickhouse-1:8123/analytics}
+    # Role-specific writer credentials (storage init creates the user); never admin credentials.
+    CLICKHOUSE_USER: ${CLICKHOUSE_WRITER_USER:-analytics_writer}
+    CLICKHOUSE_PASSWORD: ${CLICKHOUSE_WRITER_PASSWORD:-change-me-local}
+    # Must stay <= 30000 (writer's server-side max_execution_time constraint, docs/02 §4).
+    CLICKHOUSE_INSERT_TIMEOUT_MS: ${CLICKHOUSE_INSERT_TIMEOUT_MS:-30000}
+  # Lets the listener finish/abort the in-flight batch before SIGKILL (docs/03 §1).
+  stop_grace_period: 60s
+  depends_on:
+    kafka-init:
+      condition: service_completed_successfully
+    clickhouse-init:
+      condition: service_completed_successfully
 
 services:
   kafka:
@@ -53,5 +115,136 @@ services:
         condition: service_healthy
     restart: "no"
 
+  haproxy:
+    image: ${HAPROXY_IMAGE:-haproxy:3.2.28-alpine}
+    # Starts without any ready Collector; servers enter rotation after 2 successful readiness checks.
+    volumes:
+      - ./infra/haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    # The image runs as user "haproxy": allow it to bind :80 without root.
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
+    ports:
+      - "127.0.0.1:${HAPROXY_HOST_PORT:-8080}:80"
+    healthcheck:
+      # The proxy process itself (internal metrics frontend), not the Collectors behind it.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8404/metrics"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  collector-1:
+    <<: *collector
+    build:
+      context: ./event-collector/build/libs
+      dockerfile: ../../../infra/docker/app.Dockerfile
+      args:
+        JAVA_RUNTIME_IMAGE: ${JAVA_RUNTIME_IMAGE:-eclipse-temurin:21.0.13_9-jre-noble}
+        APP_JAR: event-collector.jar
+    environment:
+      <<: *collector-env
+      APP_INSTANCE_ID: collector-1
+
+  collector-2:
+    <<: *collector  # same image, built by collector-1 (Compose builds all images before creating containers)
+    pull_policy: never
+    environment:
+      <<: *collector-env
+      APP_INSTANCE_ID: collector-2
+
+  processor-1:
+    <<: *processor
+    build:
+      context: ./event-processor/build/libs
+      dockerfile: ../../../infra/docker/app.Dockerfile
+      args:
+        JAVA_RUNTIME_IMAGE: ${JAVA_RUNTIME_IMAGE:-eclipse-temurin:21.0.13_9-jre-noble}
+        APP_JAR: event-processor.jar
+    environment:
+      <<: *processor-env
+      APP_INSTANCE_ID: processor-1
+
+  processor-2:
+    <<: *processor  # same image (built by processor-1), same consumer group: partitions are split, no replay
+    pull_policy: never
+    environment:
+      <<: *processor-env
+      APP_INSTANCE_ID: processor-2
+
+  analytics:
+    <<: *java-app
+    image: web-analytics/analytics-service:local
+    build:
+      context: ./analytics-service/build/libs
+      dockerfile: ../../../infra/docker/app.Dockerfile
+      args:
+        JAVA_RUNTIME_IMAGE: ${JAVA_RUNTIME_IMAGE:-eclipse-temurin:21.0.13_9-jre-noble}
+        APP_JAR: analytics-service-0.1.0-SNAPSHOT.jar
+    environment:
+      APP_INSTANCE_ID: analytics
+      JAVA_TOOL_OPTIONS: -Xms256m -Xmx${APP_HEAP_MAX:-512m} -Duser.timezone=UTC
+      POSTGRES_URL: ${POSTGRES_URL:-jdbc:postgresql://postgres:5432/webanalytics}
+      POSTGRES_USER: ${POSTGRES_USER:-webanalytics}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD (copy .env.example to .env)}
+      CLICKHOUSE_URL: ${CLICKHOUSE_URL:-jdbc:clickhouse://clickhouse-1:8123/analytics}
+      # Role-specific read-only credentials.
+      CLICKHOUSE_USER: ${CLICKHOUSE_READER_USER:-analytics_reader}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_READER_PASSWORD:-change-me-local}
+      CLICKHOUSE_QUERY_TIMEOUT_MS: ${CLICKHOUSE_QUERY_TIMEOUT_MS:-10000}
+    ports:
+      - "127.0.0.1:${ANALYTICS_HOST_PORT:-8081}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clickhouse-init:
+        condition: service_completed_successfully
+
+  prometheus:
+    image: ${PROMETHEUS_IMAGE:-prom/prometheus:v3.16.0}
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/prometheus/targets/collectors.yml:/etc/prometheus/targets/collectors.yml:ro
+      - ./infra/prometheus/targets/processors.yml:/etc/prometheus/targets/processors.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:${PROMETHEUS_HOST_PORT:-9090}:9090"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  grafana:
+    image: ${GRAFANA_IMAGE:-grafana/grafana:12.4.17}
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change-me-local}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/web-analytics.json
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:${GRAFANA_HOST_PORT:-3000}:3000"
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
 volumes:
   kafka-data:
+  prometheus-data:
+  grafana-data:

@@ -44,7 +44,7 @@ import org.testcontainers.utility.MountableFile;
 
 /**
  * R07 — T17/T18 with the real pieces: the pinned HAProxy OSS image running {@code infra/haproxy/haproxy.cfg},
- * two Collector containers built from {@code event-collector/Dockerfile}, the pinned Kafka image. Every request
+ * two Collector containers built from {@code infra/docker/app.Dockerfile}, the pinned Kafka image. Every request
  * goes through HAProxy's published port; routing is read from HAProxy's own access log (a {@code ?probe=} marker
  * in the request line identifies each request) and per-server state from its Prometheus endpoint.
  *
@@ -79,7 +79,9 @@ class HaproxyCollectorIT {
             .withExposedPorts(80, 8404)
             .waitingFor(Wait.forHttp("/metrics").forPort(8404).forStatusCode(200));
     static final ImageFromDockerfile COLLECTOR_IMAGE = new ImageFromDockerfile("webanalytics-collector-it", true)
-            .withDockerfile(REPO.resolve("event-collector/Dockerfile"));
+            .withFileFromPath("Dockerfile", REPO.resolve("infra/docker/app.Dockerfile"))
+            .withFileFromPath("event-collector.jar", REPO.resolve("event-collector/build/libs/event-collector.jar"))
+            .withBuildArg("APP_JAR", "event-collector.jar");
 
     static GenericContainer<?> collector1;
     static GenericContainer<?> collector2;

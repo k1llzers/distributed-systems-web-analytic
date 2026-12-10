@@ -45,3 +45,6 @@ bin/
 ### Local environment ###
 .env
 *.log
+
+# Experiment evidence (docs/04 "Формат результатів"): keep the run logs
+!docs/results/**/*.log

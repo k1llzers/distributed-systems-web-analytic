@@ -6,6 +6,8 @@ plugins {
 dependencies {
     implementation(platform(libs.spring.boot.bom))
     implementation(project(":event-contracts"))
+    // Spring MVC only serves Actuator (health probes for Compose/HAProxy-style checks, /actuator/prometheus).
+    implementation(libs.spring.boot.starter.web)
     implementation(libs.spring.boot.starter.actuator)
     implementation(libs.spring.boot.starter.jdbc)
     implementation(libs.spring.kafka)
@@ -18,4 +20,9 @@ dependencies {
     testImplementation(libs.testcontainers.kafka)
     testImplementation(libs.testcontainers.clickhouse)
     testRuntimeOnly(libs.junit.platform.launcher)
+}
+
+// Version-free name: the Compose build passes it to infra/docker/app.Dockerfile as APP_JAR.
+tasks.bootJar {
+    archiveFileName.set("event-processor.jar")
 }

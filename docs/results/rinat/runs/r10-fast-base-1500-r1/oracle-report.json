@@ -1,0 +1,21 @@
+{
+  "runId": "r10-fast-base-1500-r1",
+  "verdict": "PASS",
+  "submitted": 112500,
+  "accepted": 112470,
+  "rejected": 0,
+  "unknownOutcome": 30,
+  "storedLogical": 112470,
+  "rawRows": 112470,
+  "physicalDuplicates": 0,
+  "missing": 0,
+  "unexpected": 0,
+  "unknownStored": 0,
+  "unknownNotStored": 30,
+  "rejectedStored": 0,
+  "unrecorded": 0,
+  "unrecordedStored": 0,
+  "exactMatch": true,
+  "missingSamples": [],
+  "unexpectedSamples": []
+}
