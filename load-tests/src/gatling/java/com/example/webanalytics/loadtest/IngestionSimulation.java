@@ -33,6 +33,9 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 
@@ -69,6 +72,13 @@ public class IngestionSimulation extends Simulation {
     private final AtomicLong nextIndex = new AtomicLong();
     private volatile long injectionStartMs;
     private Instant startedAt;
+    /** Load-generator JVM CPU time, sampled every second (docs/04: the generator shares the host). */
+    private final List<long[]> cpuSamples = java.util.Collections.synchronizedList(new ArrayList<>());
+    private final ScheduledExecutorService cpuSampler = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "loadgen-cpu-sampler");
+        t.setDaemon(true);
+        return t;
+    });
 
     public IngestionSimulation() {
         if (!format.equals("json") && !format.equals("protobuf")) {
@@ -145,10 +155,30 @@ public class IngestionSimulation extends Simulation {
     public void before() {
         startedAt = Instant.now();
         injectionStartMs = System.currentTimeMillis(); // replaced by the first request's start
+        var os = (com.sun.management.OperatingSystemMXBean) java.lang.management.ManagementFactory.getOperatingSystemMXBean();
+        cpuSampler.scheduleAtFixedRate(() -> cpuSamples.add(new long[] {System.currentTimeMillis(),
+                os.getProcessCpuTime()}), 0, 1, TimeUnit.SECONDS);
+    }
+
+    /** Cores used by this JVM on average over the steady interval; NaN without samples. */
+    private double steadyCpuCores() {
+        long from = injectionStartMs + warmup.toMillis();
+        long to = from + steady.toMillis();
+        List<long[]> in;
+        synchronized (cpuSamples) {
+            in = cpuSamples.stream().filter(s -> s[0] >= from && s[0] <= to).toList();
+        }
+        if (in.size() < 2) {
+            return Double.NaN;
+        }
+        long[] first = in.get(0);
+        long[] last = in.get(in.size() - 1);
+        return (last[1] - first[1]) / 1e6 / (last[0] - first[0]);
     }
 
     @Override
     public void after() {
+        cpuSampler.shutdownNow();
         recorder.close();
         Instant finishedAt = Instant.now();
         Properties manifest = new Properties();
@@ -164,6 +194,9 @@ public class IngestionSimulation extends Simulation {
         manifest.setProperty("retryBackoff", retryBackoff.toString());
         manifest.setProperty("connections", Integer.toString(connections));
         manifest.setProperty("startedAt", startedAt.toString());
+        manifest.setProperty("injectionStartedAt", Instant.ofEpochMilli(injectionStartMs).toString());
+        manifest.setProperty("loadGenCpuCoresSteady", String.format(java.util.Locale.ROOT, "%.2f", steadyCpuCores()));
+        manifest.setProperty("hostCpus", Integer.toString(Runtime.getRuntime().availableProcessors()));
         manifest.setProperty("finishedAt", finishedAt.toString());
         manifest.setProperty("generated", Long.toString(nextIndex.get()));
         manifest.setProperty("recorded", Long.toString(recorder.recorded()));

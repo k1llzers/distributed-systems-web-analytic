@@ -11,6 +11,7 @@ plugins {
 dependencies {
     implementation(platform(libs.spring.boot.bom))
     implementation(project(":event-contracts"))
+    implementation(libs.jackson.databind) // RunSummary: Prometheus API responses, oracle report
     // The gatling source set sees main's classes, not main's dependencies.
     gatlingImplementation(platform(libs.spring.boot.bom))
     gatlingImplementation(project(":event-contracts"))
@@ -58,3 +59,9 @@ registerHelper("oracle", "com.example.webanalytics.loadtest.Oracle",
     "Compares a run's accepted/submitted events with the exported stored events (after lag 0).")
 registerHelper("goldenSmoke", "com.example.webanalytics.loadtest.GoldenSmoke",
     "End-to-end smoke on a running stack: docs/04 golden dataset through HAProxy, both formats, exact analytics.")
+registerHelper("runSummary", "com.example.webanalytics.loadtest.RunSummary",
+    "Steady-interval summary of a measured run (client, Prometheus, lag, docker stats, oracle) -> summary.md.")
+registerHelper("resultsTable", "com.example.webanalytics.loadtest.ResultsTable",
+    "docs/04 results table (+ medians of repetitions) from the summaries of -Ploadtest.runs=<ids|prefix*>.")
+registerHelper("codecBenchmark", "com.example.webanalytics.loadtest.CodecBenchmark",
+    "E3 supplement: single-thread JSON vs Protobuf encode / decode+validate micro-benchmark (no Docker).")

@@ -637,3 +637,22 @@ healthcheck) did not catch it. Fix: `spring-boot-starter-web` (Spring MVC, serve
 - S05 2×1 storage file → set as default `STORAGE_COMPOSE_FILE`, rerun golden/T14/T15 on 2×1 (with Sasha).
 - 1×2 replication profile (S06) → same include mechanism, own project name.
 - Storage metrics targets and Analytics query metrics (Sasha).
+
+## R10 — performance experiments (in progress)
+
+**Status:** measurement harness done; experiments not yet run. **No performance results are claimed yet.**
+
+- `load-tests/scripts/run-measured.sh`, `host-cpu.ps1`, `RunSummary`, `ResultsTable`, `CodecBenchmark`;
+  `IngestionSimulation` records the first-request time and the load generator's own CPU (steady interval).
+- Harness findings (2026-12-10, project `-p r10-perf`, default 2 Collectors + 2 Processors, storage 1×1):
+  - the committed-lag sampler must not run the Kafka CLI inside the broker container (its JVM start-up was counted
+    as broker CPU), and must not create a container per sample: `docker run` per sample stalled ingress
+    (p99 at 100/s rose from 15 ms to 530 ms; spikes aligned with the sample times) → one idle sidecar + `docker exec`;
+  - host CPU (22 logical CPUs) ≈ 19% with the stack idle (desktop apps + an unrelated project's idle MongoDB/PostgreSQL
+    containers); the docker-stats sampler adds ≈ 1 point;
+  - `getCpuLoad()` of the JVM is unavailable on this Windows host → `GetSystemTimes` sampler.
+- Step test: 100/s completed (100% accepted, client p95 10 ms / p99 12 ms, oracle exact). The 500/s step was
+  stopped mid-run because the host ran out of memory (0.9 GB free of 31 GB: Docker VM with this stack and other
+  containers, IDE, Gradle daemons, Gatling) — that run is incomplete and must be ignored; 1000–5000/s NOT RUN yet.
+- Open: free memory (or trim heaps), rerun steps, then E1–E4 (30 s warm-up + 120 s steady, repetitions), the codec
+  micro-benchmark, results in `docs/results/rinat/`. Storage is still 1×1 (S05 pending) — results will say so.

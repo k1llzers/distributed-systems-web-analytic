@@ -26,6 +26,17 @@ load-tests/scripts/oracle.sh e1-c2-r1 [drain-deadline-seconds=300]
 Smoke workload (10 sites, 20 events/s for 5 s + 30 s, then oracle) in one command:
 `load-tests/scripts/smoke-load.sh [runId] [rate=20] [format=json]` (`SITES=offline` without Analytics).
 
+## Measured runs (R10 experiments)
+
+`load-tests/scripts/run-measured.sh <runId> <rate> <json|protobuf>` wraps the three steps for one measured run
+(docs/04 "Методика"): precondition lag 0, setup, samplers during the run (`docker-stats.csv`, committed group lag
+`lag.csv` via the Kafka CLI in an idle sidecar container, `host-cpu.csv` on Windows via `host-cpu.ps1`), Gatling,
+drain + oracle, then `:load-tests:runSummary` (steady-interval client and Prometheus figures, CPU/RAM, lag trend →
+`summary.md`, `summary.properties`). Env: `COMPOSE`, `TOPOLOGY`, `NOTES`, `WARMUP`, `STEADY`, `CONNECTIONS`,
+`DRAIN_DEADLINE` (see the script header). Tables over several runs (median of `-rN` repetitions):
+`./gradlew :load-tests:resultsTable -Ploadtest.runs='e1-*'`. E3 supplement without Docker:
+`./gradlew :load-tests:codecBenchmark`.
+
 ## Parameters (`-Ploadtest.<name>=<value>`)
 
 | Name | Default | Used by | Meaning |
