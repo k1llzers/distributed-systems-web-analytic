@@ -36,5 +36,10 @@ dependencies {
     testImplementation(libs.testcontainers.junit)
     testImplementation(libs.testcontainers.postgresql)
     testImplementation(libs.testcontainers.clickhouse)
+    // S05 fault acceptance runs the real, unchanged Processor in a separate test context.
+    testImplementation(project(":event-processor"))
+    testImplementation(project(":event-contracts"))
+    testImplementation(libs.spring.kafka)
+    testImplementation(libs.testcontainers.kafka)
     testRuntimeOnly(libs.junit.platform.launcher)
 }
