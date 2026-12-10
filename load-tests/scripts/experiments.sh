@@ -6,18 +6,31 @@
 # script waits for a stable consumer group (all 6 partitions assigned to the expected number of consumers).
 #
 # Usage (repository root, stack already built: ./gradlew bootJar && docker compose -p <p> up -d --build --wait):
-#   load-tests/scripts/experiments.sh <e1|e2|e2-backlog|e3|e4|e6|e6-collector> [repetitions=3]
+#   load-tests/scripts/experiments.sh <fast|e1|e2|e2-backlog|e3|e4|e6|e6-collector> [repetitions=3]
 # Env: PROJECT (compose project, default web-analytics), RATE (events/s, required: pick from the step test),
-#      FORMAT (json), STEADY (PT120S), WARMUP (PT30S), CONNECTIONS (128), PREFIX (run id prefix, default r10)
+#      STEADY (PT120S; fast: PT60S), WARMUP (PT30S; fast: PT15S), CONNECTIONS (128), PREFIX (run id prefix, r10),
+#      DRY_RUN=1 (print the plan: topology switches and runs, nothing is executed)
+#
+# fast = the whole matrix with a SHARED BASELINE (~19 runs, ~1 h instead of ~3 h): E1–E4 all compare against the
+# same configuration (2 Collectors, 2 Processors, JSON, max.poll.records 1000, same rate), so the baseline runs once
+# per repetition and every variant changes exactly one parameter against it. Shorter phases (15 s + 60 s, allowed by
+# docs/04 if documented), REPS repetitions for the main comparisons (baseline, Protobuf, 1 Collector, 1 Processor),
+# one run each for max.poll.records 100 / 1, backlog drain 2 / 1 Processors and the E6 outages. Runs are grouped by
+# topology (fewer switches) instead of interleaved: note possible host drift in the results.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 # Git Bash on Windows: do not rewrite container paths (no-op elsewhere)
 
-EXPERIMENT=${1:?usage: experiments.sh <e1|e2|e2-backlog|e3|e4|e6|e6-collector> [repetitions]}
+EXPERIMENT=${1:?usage: experiments.sh <fast|e1|e2|e2-backlog|e3|e4|e6|e6-collector> [repetitions]}
 REPS=${2:-3}
 PROJECT=${PROJECT:-web-analytics}
 RATE=${RATE:?set RATE (events/s), chosen from the step test}
 PREFIX=${PREFIX:-r10}
-export WARMUP=${WARMUP:-PT30S} STEADY=${STEADY:-PT120S} CONNECTIONS=${CONNECTIONS:-128}
+if [[ "$EXPERIMENT" == fast ]]; then
+  export WARMUP=${WARMUP:-PT15S} STEADY=${STEADY:-PT60S}
+else
+  export WARMUP=${WARMUP:-PT30S} STEADY=${STEADY:-PT120S}
+fi
+export CONNECTIONS=${CONNECTIONS:-128}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$ROOT"
 
@@ -25,6 +38,9 @@ log() { echo "[experiments] $(date -u +%H:%M:%S) $*"; }
 
 # topology <overlay file or -> <max.poll.records>: switch the running project, wait for a stable group.
 topology() {
+  local label=$1
+  [[ "$1" != - ]] || label=default
+  if [[ -n "${DRY_RUN:-}" ]]; then log "topology $label max.poll.records=$2"; return; fi
   local files="-f compose.yaml" expected=2
   [[ "$1" == - ]] || files="$files -f $1"
   [[ "$1" == compose.processor-single.yaml || "$1" == compose.single.yaml ]] && expected=1
@@ -40,15 +56,62 @@ topology() {
     (( SECONDS < end )) || { log "ERROR: group not stable (owned=$owned consumers=$consumers, expected $expected)"; exit 1; }
     sleep 2
   done
-  log "topology ${1/-/default} (max.poll.records=$2): 6 partitions on $consumers consumer(s)"
+  log "topology $label (max.poll.records=$2): 6 partitions on $consumers consumer(s)"
 }
 
-run() { # run <id> <format> <topology label> <notes>   (env RETRIES passes through)
+run() { # run <id> <format> <topology label> <notes>   (env RETRIES, outage variables pass through)
+  if [[ -n "${DRY_RUN:-}" ]]; then
+    log "  run $1 $2 rate=$RATE warmup=$WARMUP steady=$STEADY retries=${RETRIES:-0} outage=${PROCESSOR_OUTAGE:-} ${OUTAGE_SERVICES:-} ${OUTAGE_ACTION:-}"
+    return
+  fi
   TOPOLOGY="$3" NOTES="$4" load-tests/scripts/run-measured.sh "$1" "$RATE" "$2" 2>&1 \
     | grep -E "^\| ${PREFIX}|ERROR|WARNING|^ORACLE|^\[drain\]|^\[event\]" || true
 }
 
 case "$EXPERIMENT" in
+  fast)
+    F="$PREFIX-fast"
+    # 1. Default topology: baseline + E3 Protobuf, interleaved (same topology, no switch needed).
+    topology - 1000
+    for i in $(seq 1 "$REPS"); do
+      run "$F-base-$RATE-r$i" json "2C+2P, CH 1x1" "baseline (E1-E4 reference)"
+      run "$F-protobuf-$RATE-r$i" protobuf "2C+2P, CH 1x1" "E3 Protobuf"
+    done
+    # 2. E6 on the default topology (outage inside the shorter load: down at +20 s for 30 s).
+    (
+      export PROCESSOR_OUTAGE=${OUTAGE:-30} OUTAGE_AT=${OUTAGE_AT:-20}
+      run "$F-e6-processors-$RATE" json "2C+2P, CH 1x1" "E6 all Processors stopped ${PROCESSOR_OUTAGE}s at +${OUTAGE_AT}s"
+      export OUTAGE_SERVICES=collector-1 OUTAGE_ACTION=kill
+      RETRIES=0 run "$F-e6-collector-noretry-$RATE" json "2C+2P, CH 1x1" "E6 collector-1 killed ${PROCESSOR_OUTAGE}s, no client retry"
+      RETRIES=3 run "$F-e6-collector-retry3-$RATE" json "2C+2P, CH 1x1" "E6 collector-1 killed ${PROCESSOR_OUTAGE}s, 3 client retries"
+    )
+    # 3. E2 backlog drain capacity with 2 Processors (backlog of 30 s of traffic).
+    (
+      export PROCESSOR_OUTAGE=backlog WARMUP=PT0S STEADY=${STEADY_BACKLOG:-PT30S}
+      run "$F-backlog-p2-$RATE" json "2C+2P, CH 1x1" "E2 backlog drain, 2 Processors"
+    )
+    # 4. E1: one Collector.
+    topology compose.collector-single.yaml 1000
+    for i in $(seq 1 "$REPS"); do
+      run "$F-c1-$RATE-r$i" json "1C+2P, CH 1x1" "E1 1 Collector"
+    done
+    # 5. E2: one Processor (same rate) + backlog drain with one Processor.
+    topology compose.processor-single.yaml 1000
+    for i in $(seq 1 "$REPS"); do
+      run "$F-p1-$RATE-r$i" json "2C+1P, CH 1x1" "E2 1 Processor"
+    done
+    (
+      export PROCESSOR_OUTAGE=backlog WARMUP=PT0S STEADY=${STEADY_BACKLOG:-PT30S}
+      run "$F-backlog-p1-$RATE" json "2C+1P, CH 1x1" "E2 backlog drain, 1 Processor"
+    )
+    # 6. E4: max.poll.records 100 and 1 (1: every record is its own INSERT; long drain expected).
+    topology - 100
+    run "$F-mp100-$RATE" json "2C+2P, CH 1x1" "E4 max.poll.records=100"
+    topology - 1
+    DRAIN_DEADLINE=${DRAIN_DEADLINE_MP1:-1800} run "$F-mp1-$RATE" json "2C+2P, CH 1x1" "E4 max.poll.records=1"
+    topology - 1000
+    [[ -n "${DRY_RUN:-}" ]] || ./gradlew -q --console=plain :load-tests:resultsTable "-Ploadtest.runs=$F-*" \
+      "-Ploadtest.out=$F-results.md" || true ;;
   e1) # Collector scaling: 1 vs 2 Collectors, 2 Processors
     for i in $(seq 1 "$REPS"); do
       topology - 1000;                            run "$PREFIX-e1-c2-$RATE-r$i" json "2C+2P, CH 1x1" "E1 2 Collectors"

@@ -171,8 +171,8 @@ if [[ "${PROCESSOR_OUTAGE:-}" == backlog ]]; then
   processors_ready
   event "ready"
 fi
-if [[ -f "$RUN_DIR/events.csv" ]]; then
-  sed 's/^/[event] /' "$RUN_DIR/events.csv"
+[[ ! -f "$RUN_DIR/events.csv" ]] || sed 's/^/[event] /' "$RUN_DIR/events.csv"
+if [[ -n "${PROCESSOR_OUTAGE:-}" ]]; then
   # Access log (one line per request: backend/server, status, timers) for the outage analysis.
   $COMPOSE logs --no-color --no-log-prefix --since "$(grep -m1 startedAt "$RUN_DIR/manifest.properties" | cut -d= -f2 | tr -d '\\')" haproxy \
     2>/dev/null | gzip > "$RUN_DIR/haproxy.log.gz" || true

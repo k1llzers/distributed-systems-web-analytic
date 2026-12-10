@@ -49,6 +49,11 @@ adds outage length, max committed lag and recovery time):
 
 The whole matrix E1–E4 / E6 with interleaved repetitions and topology switching (overlays, `max.poll.records`):
 `PROJECT=<compose project> RATE=<events/s> load-tests/scripts/experiments.sh <e1|e2|e2-backlog|e3|e4|e6|e6-collector> [reps]`.
+Faster variant, about 1 h: `experiments.sh fast [reps=3]` runs everything with a **shared baseline**. The 2C+2P / JSON /
+batch-1000 configuration runs once per repetition; each variant changes one parameter against it: Protobuf,
+1 Collector, 1 Processor (`reps` each), max.poll.records 100 and 1, backlog drain 2/1 Processors, E6 Processor outage
+and Collector crash with and without retries (1 each). Phases are 15 s + 60 s, runs are grouped by topology, and the
+results table is written to `<runsDir>/r10-fast-results.md`. Check the plan with `DRY_RUN=1` first.
 Results and the environment manifest: `docs/results/rinat/`.
 
 ## Parameters (`-Ploadtest.<name>=<value>`)
