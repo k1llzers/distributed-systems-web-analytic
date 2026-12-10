@@ -1,0 +1,1 @@
+[drain] committed lag 0 on 6 partitions (log-end total 1414889) after 873 s

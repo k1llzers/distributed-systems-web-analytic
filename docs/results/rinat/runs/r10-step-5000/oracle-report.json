@@ -1,0 +1,21 @@
+{
+  "runId": "r10-step-5000",
+  "verdict": "PASS",
+  "submitted": 93514,
+  "accepted": 84772,
+  "rejected": 81,
+  "unknownOutcome": 8661,
+  "storedLogical": 85223,
+  "rawRows": 85223,
+  "physicalDuplicates": 0,
+  "missing": 0,
+  "unexpected": 0,
+  "unknownStored": 157,
+  "unknownNotStored": 8504,
+  "rejectedStored": 0,
+  "unrecorded": 187886,
+  "unrecordedStored": 294,
+  "exactMatch": false,
+  "missingSamples": [],
+  "unexpectedSamples": []
+}

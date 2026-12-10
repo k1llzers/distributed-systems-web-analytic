@@ -1,0 +1,41 @@
+{
+  "acceptedPerSec" : {
+    "query" : "sum(rate(collector_events_accepted_total[15s]))",
+    "data" : {
+      "resultType" : "matrix",
+      "result" : [ {
+        "metric" : { },
+        "values" : [ [ 1.796887085398E9, "0" ], [ 1.796887090398E9, "0" ], [ 1.796887095398E9, "0" ], [ 1.796887100398E9, "383.3723827617238" ], [ 1.796887105398E9, "1138.1651865186518" ], [ 1.796887110398E9, "1504.9253376012805" ], [ 1.796887115398E9, "1499.8999799959993" ], [ 1.796887120398E9, "1500.8501700340069" ], [ 1.796887125398E9, "1500.0249975002498" ], [ 1.796887130398E9, "1111.1527147285271" ], [ 1.796887135398E9, "362.2362236223622" ], [ 1.796887140398E9, "0" ], [ 1.796887145398E9, "0" ], [ 1.796887150398E9, "0" ], [ 1.796887155398E9, "0" ], [ 1.796887160398E9, "0" ] ]
+      } ]
+    }
+  },
+  "consumerReportedLag" : {
+    "query" : "sum(kafka_consumer_fetch_manager_records_lag_max{topic=\"web-events.v1\"})",
+    "data" : {
+      "resultType" : "matrix",
+      "result" : [ ]
+    }
+  },
+  "storedPerSec" : {
+    "query" : "sum(rate(processor_events_written_total[15s]))",
+    "data" : {
+      "resultType" : "matrix",
+      "result" : [ {
+        "metric" : { },
+        "values" : [ [ 1.796887085398E9, "0" ], [ 1.796887090398E9, "0" ], [ 1.796887095398E9, "0" ], [ 1.796887150398E9, "0" ], [ 1.796887155398E9, "0" ], [ 1.796887160398E9, "0" ] ]
+      } ]
+    }
+  },
+  "storedPerSecByInstance" : {
+    "query" : "sum by (instance) (rate(processor_events_written_total[15s]))",
+    "data" : {
+      "resultType" : "matrix",
+      "result" : [ {
+        "metric" : {
+          "instance" : "processor-1"
+        },
+        "values" : [ [ 1.796887085398E9, "0" ], [ 1.796887090398E9, "0" ], [ 1.796887095398E9, "0" ], [ 1.796887150398E9, "0" ], [ 1.796887155398E9, "0" ], [ 1.796887160398E9, "0" ] ]
+      } ]
+    }
+  }
+}

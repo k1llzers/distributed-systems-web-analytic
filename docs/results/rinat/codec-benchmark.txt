@@ -1,0 +1,7 @@
+events=10000 rounds=10 opsPerRound=200000 java=21.0.8+12-LTS-250
+body bytes avg: json 329.3, protobuf 180.8 (ratio 1.82)
+| Operation | JSON ns/op | Protobuf ns/op | JSON / Protobuf |
+|---|---:|---:|---:|
+| client encode | 2388 (948-2799) | 341 (253-393) | 7.01 |
+| Collector decode + validate | 4453 (4122-6487) | 2507 (2418-2593) | 1.78 |
+| Kafka value (IngestedEvent -> bytes), same for both | 159 | 159 | 1.00 |

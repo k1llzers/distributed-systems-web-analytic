@@ -1,0 +1,9 @@
+2026-12-10T06:45:28Z
+
+GROUP                   TOPIC           PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG             CONSUMER-ID                                        HOST            CLIENT-ID
+web-event-processors-v1 web-events.v1   5          51912           51912           0               processor-2-0-b43165a5-9e5c-4516-be4b-e78f88f5d584 /172.27.0.4     processor-2-0
+web-event-processors-v1 web-events.v1   4          52288           52288           0               processor-2-0-b43165a5-9e5c-4516-be4b-e78f88f5d584 /172.27.0.4     processor-2-0
+web-event-processors-v1 web-events.v1   3          52213           52213           0               processor-2-0-b43165a5-9e5c-4516-be4b-e78f88f5d584 /172.27.0.4     processor-2-0
+web-event-processors-v1 web-events.v1   2          52674           52674           0               processor-1-0-f9342d55-5196-45b4-b5af-3fcfec34f136 /172.27.0.6     processor-1-0
+web-event-processors-v1 web-events.v1   1          52011           52011           0               processor-1-0-f9342d55-5196-45b4-b5af-3fcfec34f136 /172.27.0.6     processor-1-0
+web-event-processors-v1 web-events.v1   0          52625           52625           0               processor-1-0-f9342d55-5196-45b4-b5af-3fcfec34f136 /172.27.0.6     processor-1-0

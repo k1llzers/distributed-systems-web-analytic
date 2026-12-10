@@ -640,10 +640,12 @@ healthcheck) did not catch it. Fix: `spring-boot-starter-web` (Spring MVC, serve
 
 ## R10 — performance experiments
 
-**Status:** tooling complete. Step test **partly measured**: 100, 1000, 2000 and 5000/s were measured; 500/s is
-NOT RUN. E3 codec micro-benchmark measured. **E1–E4 NOT RUN**: the first attempt was killed by host memory
-pressure, then the user chose to prioritise the remaining implementation. Exact commands and hypotheses (clearly
-marked as such): `docs/results/rinat/README.md`.
+**Status:** done on 1×1 storage, **one repetition** (user decision).
+- Step test: 100, 1000, 2000 and 5000/s measured; 500/s NOT RUN.
+- E1–E4 measured with `experiments.sh fast 1` at 1500/s: shared baseline, 15 s + 60 s phases, 11 runs, all oracle
+  PASS.
+- E3 codec micro-benchmark measured.
+- Results, figures and limitations: `docs/results/rinat/README.md`.
 
 ### Files
 
@@ -657,11 +659,20 @@ marked as such): `docs/results/rinat/README.md`.
 - `RunSummary` (steady-interval client and Prometheus figures, batch distribution, lag trend, CPU/RAM, outage and
   recovery, peak drain rate), `ResultsTable` (docs/04 table + medians), `CodecBenchmark` (E3 supplement).
   `IngestionSimulation` now records the first-request time and its own CPU use.
-- `docs/results/rinat/`: environment manifest, step results, micro-benchmark, NOT RUN list, limitations, and the raw
-  files of the 4 measured runs (Gatling HTML, per-request CSV, Prometheus exports, lag, docker stats, oracle).
+- `docs/results/rinat/`: environment manifest, step test, E1–E4/E6 results, micro-benchmark, drain evidence from
+  `query_log`, NOT RUN list, limitations, and the raw files of all 15 measured runs (Gatling HTML, per-request CSV,
+  Prometheus exports, lag, docker stats, oracle, HAProxy access log of the outage runs).
 
 ### Findings (details and numbers in docs/results/rinat)
 
+- **E1/E2:** at 1500/s, scaling Collectors or Processors from 1 to 2 gives no throughput gain, because no instance is
+  saturated (1 Collector 0.68 core, 1 Processor 0.21 core). The backlog drain rate is ≈ 39 000 rows/s with
+  1 Processor and ≈ 59 000 rows/s with 2 (×1.5, from ClickHouse `query_log`). Recovery time is dominated by
+  12–15 s of Processor start-up.
+- **E3:** same latency and throughput. Protobuf bodies are 45 % smaller, and Collector + HAProxy CPU was ~1/3 lower
+  in this single pair of runs.
+- **E4:** at 1500/s the actual batch is ~11 records with a limit of either 100 or 1000. With `max.poll.records=1`
+  stored throughput collapses to 126/s, lag grows +1377/s and the drain takes 873 s, with no loss (oracle exact).
 - **Sustainable up to at least 2000 events/s** (1×1 storage, 2 Collectors + 2 Processors). At 2000/s: 0 % errors,
   client p95 11 ms, committed lag max 111, oracle exact.
 - **At 5000/s the load-generating host saturated before the pipeline did.** Gatling used 8.9 cores and the host was
@@ -681,6 +692,15 @@ treated like unknown outcomes (never unexpected). Ids outside the generated rang
 `OracleTest.generatedButUnrecordedEvents_areUnknownNotUnexpected`. Re-evaluating r10-step-5000 gives PASS: missing 0,
 unexpected 0, 294 of 187 886 unrecorded events stored, 0 duplicates. The first (FAIL) log is kept with a note.
 
+### Measurement fixes made while running the experiments
+
+- After a Processor restart, Prometheus misses the drain burst: the counters reset and the drain lasts less than two
+  scrapes. The drain rate is therefore taken from ClickHouse `system.query_log` (exact INSERT times; on 1×1
+  `written_rows` counts each row twice: Distributed + local table). Saved in `docs/results/rinat/drain-from-query-log.txt`.
+  "Drain from ready" is not meaningful for backlog runs, because consumption starts before Docker reports the
+  container healthy.
+- `run-measured.sh` saved the HAProxy access log for every run; it now saves it only for outage runs.
+
 ### Harness findings
 
 - The committed-lag sampler must not run the Kafka CLI inside the broker container (its JVM start-up was counted as
@@ -691,11 +711,26 @@ unexpected 0, 294 of 187 886 unrecorded events stored, 0 duplicates. The first (
 
 ## R11 — failure recovery (E6)
 
-**Status:** tooling implemented (`experiments.sh e6` = all Processors stopped gracefully for 30 s under load, then
-started; `e6-collector` = collector-1 SIGKILLed for 30 s, without and with client retries of the same eventId; outage
-timestamps, max committed lag, recovery time, peak drain rate, HAProxy access log). **The E6 measured runs are NOT
-RUN** (user decision: implementation first). Evidence of the failure semantics exists from real-infrastructure
-integration tests:
+**Status:** measured at 1500/s (fast matrix), except the ClickHouse shard outage, which needs 2×1.
+
+- **All Processors stopped for 30 s:**
+  - ingestion unaffected (0 % errors, p95 10 ms);
+  - lag max 60 464; no consumption for 46.7 s (30 s stopped + ~16 s start-up);
+  - the backlog of ~71 000 rows drained in 1.3 s;
+  - no loss and 0 duplicates; oracle exact.
+- **collector-1 SIGKILLed for 30 s:**
+  - HAProxy returned 2370 × 5xx within 3.5 s after the kill and never retried a POST (retry counter 0 on every logged
+    line);
+  - without client retries the client recorded 1.46 % unknown outcomes, 6 of them stored, plus 5 physical
+    duplicates;
+  - with 3 client retries of the same eventId: 0 % errors, all 112 500 events stored exactly once.
+- **Finding:** Gatling's HTTP client transparently re-sends a request on a new connection after a connection failure
+  ("Retrying with new HTTP/1.1 connection"). That hid ~1050 of HAProxy's 2370 failures in the "no retry" run and
+  produced the 5 duplicates. Their two rows have different `received_at` values, so they are two HTTP deliveries; the
+  first went to collector-1 before the kill. Logical counts are unaffected.
+- **Finding:** HAProxy's stdout access log drops lines under load (~21 %), so totals come from Prometheus.
+
+Earlier evidence of the same semantics from real-infrastructure integration tests:
 
 | Scenario | Evidence |
 |---|---|
@@ -705,6 +740,7 @@ integration tests:
 | Collector loss behind HAProxy, no POST retry, same-eventId client retry (T17/T18) | `HaproxyCollectorIT` (R07) |
 | Partition assignment of 2 consumers (T13) | R08 runtime check (p1: 0–2, p2: 3–5) |
 | Duplicate retry of one eventId on the full stack (T07) | R08 golden smoke: raw 6 / logical 5, analytics exact |
+| Processor outage / Collector crash under load (E6) | measured, see above and docs/results/rinat |
 | ClickHouse **shard** outage | NOT RUN: needs the 2×1 storage (S05) |
 | Kafka RF 1 / disk failure, retention expiry, coordinator SPOF | Outside the HA promises (docs/05); not tested by design |
 

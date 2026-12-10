@@ -1,0 +1,35 @@
+# Drain after a Processor restart, from ClickHouse system.query_log (exact INSERT times; Prometheus loses the burst
+# because the restarted Processors' counters reset). Backlog batches only (written_rows >= 400). On 1x1 the Distributed
+# INSERT is logged with written_rows counted twice (Distributed + local table), hence / 2.
+# Query: SELECT count(), sum(written_rows)/2, max(event end) - min(event start), ... FROM system.query_log
+#        WHERE type='QueryFinish' AND query_kind='Insert' AND user='analytics_writer' AND time BETWEEN restart AND restart+60s
+
+== r10-fast-backlog-p2-1500 (restart at epoch ms 1796886775529)
+Row 1:
+──────
+inserts:                       46
+rows:                          45000
+span_ms:                       762
+rows_per_s:                    59055
+insert_p95_ms:                 15
+first_insert_after_restart_ms: 14178
+
+== r10-fast-backlog-p1-1500 (restart at epoch ms 1796887126408)
+Row 1:
+──────
+inserts:                       45
+rows:                          45000
+span_ms:                       1146
+rows_per_s:                    39267
+insert_p95_ms:                 12.8
+first_insert_after_restart_ms: 12220
+
+== r10-fast-e6-processors-1500 (restart at epoch ms 1796886440094)
+Row 1:
+──────
+inserts:                       72
+rows:                          71179
+span_ms:                       1305
+rows_per_s:                    54543
+insert_p95_ms:                 19.5
+first_insert_after_restart_ms: 15495

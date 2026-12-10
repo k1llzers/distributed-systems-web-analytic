@@ -1,0 +1,21 @@
+{
+  "runId": "r10-fast-e6-processors-1500",
+  "verdict": "PASS",
+  "submitted": 112500,
+  "accepted": 112500,
+  "rejected": 0,
+  "unknownOutcome": 0,
+  "storedLogical": 112500,
+  "rawRows": 112500,
+  "physicalDuplicates": 0,
+  "missing": 0,
+  "unexpected": 0,
+  "unknownStored": 0,
+  "unknownNotStored": 0,
+  "rejectedStored": 0,
+  "unrecorded": 0,
+  "unrecordedStored": 0,
+  "exactMatch": true,
+  "missingSamples": [],
+  "unexpectedSamples": []
+}

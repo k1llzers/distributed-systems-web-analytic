@@ -1,0 +1,773 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="shortcut icon" type="image/x-icon" href="style/favicon.ico">
+<link href="style/style.css" rel="stylesheet" type="text/css">
+<link href="style/bootstrap.min.css" rel="stylesheet" type="text/css">
+<script src="js/jquery-3.7.1.slim.min.js"></script>
+<script src="js/bootstrap.min.js"></script>
+<script src="js/gatling.js"></script>
+<script src="js/menu.js"></script>
+<script src="js/ellipsis.js"></script>
+<script src="js/highstock.js"></script>
+<script src="js/highcharts-more.js"></script>
+<script src="js/theme.js"></script>
+<title>Gatling Stats - event steady</title>
+</head>
+<body>
+<script>
+  const storedTheme = localStorage.getItem('theme') || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  if (storedTheme) document.documentElement.setAttribute('data-theme', storedTheme)
+
+  function toggleTheme() {
+    const currentTheme = document.documentElement.getAttribute("data-theme");
+    const targetTheme = currentTheme === "light" ? "dark" : "light";
+
+    document.documentElement.setAttribute('data-theme', targetTheme)
+    localStorage.setItem('theme', targetTheme);
+  };
+</script>
+<div class="app-container">
+<div class="frise"></div>
+<div class="head">
+  <div class="gatling-open-source">
+    <a class="gatling-logo gatling-logo-light" href="https://gatling.io" target="blank_" title="Gatling Home Page"><img alt="Gatling" src="style/logo-light.svg"></a>
+    <a class="gatling-logo gatling-logo-dark" href="https://gatling.io" target="blank_" title="Gatling Home Page"><img alt="Gatling" src="style/logo-dark.svg"></a>
+    <a class="gatling-documentation" href="https://gatling.io/docs/" target="_blank">Documentation</a>
+  </div>
+  <div class="nav spacer"></div>
+  <a class="enterprise" href="https://gatling.io/enterprise/next-step/" target="_blank">
+    <span class="button-text-state">Try Enterprise Edition</span>
+    <span class="button-text-hover">Try Enterprise Edition</span>
+  </a>
+  <button id="theme-toggle" class="theme-toggle" type="button" onclick="toggleTheme()" aria-label="Toggle user interface mode">
+    <span class="toggle-dark"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather feather-moon"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg></span>
+    <span class="toggle-light"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather feather-sun"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg></span>
+  </button>
+</div>
+<div class="container details">
+  <div class="nav">
+    <ul><li data-parent="ROOT" >
+  <span id="menu-req_event-warmup-1078904870" style="margin-left: 0px;" class="expand-button hidden">&nbsp;</span>
+  <a href="req_event-warmup-1078904870.html" class="item withTooltip">
+    <span class="nav-tooltip" id="parent-menu-label-req_event-warmup-1078904870" data-toggle="popover" data-placement="right" data-container="body" data-content="">
+      <span onmouseover="isEllipsed('menu-label-req_event-warmup-1078904870')" id="menu-label-req_event-warmup-1078904870" class="nav-label ellipsed-name">event warmup</span>
+    </span>
+  </a>
+</li><li data-parent="ROOT" class="on">
+  <span id="menu-req_event-steady-981535832" style="margin-left: 0px;" class="expand-button hidden">&nbsp;</span>
+  <a href="req_event-steady-981535832.html" class="item withTooltip">
+    <span class="nav-tooltip" id="parent-menu-label-req_event-steady-981535832" data-toggle="popover" data-placement="right" data-container="body" data-content="">
+      <span onmouseover="isEllipsed('menu-label-req_event-steady-981535832')" id="menu-label-req_event-steady-981535832" class="nav-label ellipsed-name">event steady</span>
+    </span>
+  </a>
+</li></ul>
+  </div>
+  <div class="cadre">
+    <div class="content">
+      <div class="content-header">
+        <div class="onglet">
+          IngestionSimulation
+        </div>
+        <div class="sous-menu" id="sousMenu">
+          <div class="sous-menu-spacer">
+            <div class="item"><a href="index.html">Global</a></div>
+<div class="item ouvert"><a id="details_link" href="req_event-warmup-1078904870.html">Details</a></div>
+          </div>
+        </div>
+      </div>
+      <div class="content-in">
+        <div class="container-article">
+          <div class="article">
+            
+            
+<div class="schema-container">
+
+            <div id="RangesContainerId" class="schema ranges-large">
+            </div>
+
+                        <div class="infos">
+                            <div class="infos-in">
+	                        <div class="infos-title">Stats</div>
+                                <div class="info">
+                                    <h2 class="first">Executions</h2>
+                                    <table>
+                                        <thead>
+                                            <tr><th></th><th>Total</th><th>OK</th><th>KO</th></tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr>
+                                                <td class="title">Total count</td>
+                                                <td class="total">44905</td>
+                                                <td class="ok">44905</td>
+                                                <td class="ko">0</td>
+                                            </tr>
+                                            <tr>
+                                                <td class="title">Mean count/s</abbr></td>
+                                                <td class="total">736.15</td>
+                                                <td class="ok">736.15</td>
+                                                <td class="ko">0</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                    <h2 class="second">Response Time (ms)</h2>
+                                    <table>
+                                        <thead>
+                                            <tr>
+                                                <th></th>
+                                                <th>Total</th>
+                                                <th>OK</th>
+                                                <th>KO</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr>
+                                                <td class="title">Min</td>
+                                                <td class="total">2</td>
+                                                <td class="ok">2</td>
+                                                <td class="ko">-</td>
+                                            </tr>
+                                            <tr>
+                                                <td class="title">50th percentile</td>
+                                                <td class="total">8</td>
+                                                <td class="ok">8</td>
+                                                <td class="ko">-</td>
+                                            </tr>
+                                            <tr>
+                                                <td class="title">75th percentile</td>
+                                                <td class="total">9</td>
+                                                <td class="ok">9</td>
+                                                <td class="ko">-</td>
+                                            </tr>
+                                            <tr>
+                                                <td class="title">95th percentile</td>
+                                                <td class="total">10</td>
+                                                <td class="ok">10</td>
+                                                <td class="ko">-</td>
+                                            </tr>
+                                            <tr>
+                                                <td class="title">99th percentile</td>
+                                                <td class="total">11</td>
+                                                <td class="ok">11</td>
+                                                <td class="ko">-</td>
+                                            </tr>
+                                            <tr>
+                                                <td class="title">Max</td>
+                                                <td class="total">97</td>
+                                                <td class="ok">97</td>
+                                                <td class="ko">-</td>
+                                            </tr>
+                                            <tr>
+                                                <td class="title">Mean</td>
+                                                <td class="total">9</td>
+                                                <td class="ok">9</td>
+                                                <td class="ko">-</td>
+                                            </tr>
+                                            <tr>
+                                                <td class="title">Standard Deviation</td>
+                                                <td class="total">3</td>
+                                                <td class="ok">3</td>
+                                                <td class="ko">-</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+
+</div>
+
+            <div class="schema geant">
+              <div id="responseTimeDistributionContainerId" class="geant"></div>
+            </div>
+
+            <div class="schema geant">
+              <div id="responseTimeOverTimeContainerId" class="geant"></div>
+            </div>
+
+            <div class="schema geant">
+                <div id="requestsContainerId" class="geant"></div>
+            </div>
+
+            <div class="schema geant">
+                <div id="responsesContainerId" class="geant"></div>
+            </div>
+
+            <div class="schema geant">
+              <div id="responseTimeScatterContainerId" class="geant"></div>
+            </div>
+
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+    $(document).ready(function() {
+        $('.simulation-tooltip').popover({trigger:'hover', placement:'left'});
+        $('.nav').expandable();
+$('.nav-tooltip').popover({trigger:'hover'});
+        setActiveMenu();
+        
+new Highcharts.Chart({
+  chart: {
+    renderTo: 'RangesContainerId',
+    marginRight: 100
+  },
+  legend: { enabled: false },
+  title: {
+    text: '\x3cspan class=\"chart_title\"\x3eResponse Time Ranges\x3c/span\x3e',
+    useHTML: true
+  },
+  xAxis: {
+    categories: [
+      "t < 800 ms",
+      "t >= 800 ms <br> t < 1200 ms",
+      "t >= 1200 ms",
+      "failed"
+    ]
+  },
+  yAxis: {
+    title: { text: 'Number of Requests' },
+    reversedStacks: false
+  },
+  tooltip: {
+    formatter: function() {
+      var s;
+      if (this.point.name) { // the pie chart
+        s = ''+ this.point.name +': '+ this.y + '% requests';
+      } else {
+        s = ''+ this.y + ' requests';
+      }
+      return s;
+    }
+  },
+  plotOptions: {
+    series: {
+      stacking: 'normal',
+      shadow: true
+    }
+  },
+  series: [
+    {
+      type: 'column',
+      data: [{
+      	color: '#68b65c',
+      	y: 44905
+      },
+      {
+      	color: '#FFDD00',
+      	y: 0
+      },
+      {
+      	color: '#FFA900',
+      	y: 0
+      },
+      {
+      	color: '#f15b4f',
+      	y: 0
+      }]
+    },
+    {
+      type: 'pie',
+      name: 'Percentages',
+      data: [
+        {
+          name: "t < 800 ms",
+          y: 100.0,
+          color: '#68b65c'
+        },
+        {
+          name: "800 ms <= t < 1200 ms",
+          y: 0.0,
+          color: '#FFDD00'
+        },
+        {
+          name: "t >= 1200 ms",
+          y: 0.0,
+          color: '#FFA900'
+        },
+        {
+          name: "failed",
+          y: 0.0,
+          color: '#f15b4f'
+        }
+      ],
+      center: [368, 0],
+      size: 90,
+      showInLegend: false,
+      dataLabels: { enabled: false }
+    }
+  ]
+});
+
+	    $('#container_errors').sortable('#container_errors');
+    
+new Highcharts.Chart({
+  chart: {
+    renderTo: 'responseTimeDistributionContainerId',
+    type: 'column',
+    marginBottom: 60
+  },
+  legend: {
+    enabled: true,
+    floating: true,
+    y: 5
+  },
+  title: {
+    text: '\x3cspan class=\"chart_title\"\x3eResponse Time Distribution\x3c/span\x3e',
+    useHTML: true
+  },
+  xAxis: {
+    categories: ['2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '23', '25', '26', '27', '31', '37', '38', '39', '42', '43', '46', '52', '54', '57', '58', '67', '68', '73', '74', '81', '82', '87', '88', '96', '97'],
+    tickInterval: 20
+  },
+  yAxis: {
+    min: 0,
+    title: { text: 'Percentage of Requests' },
+    reversedStacks: false
+  },
+  tooltip: {
+    formatter: function() {
+      return '<b>'+ this.x +' ms</b><br/>'+
+      this.series.name +': '+ this.y +' %<br/>'+
+      'Total: '+ this.point.stackTotal + ' %';
+    }
+  },
+  plotOptions: {
+    series: {
+      groupPadding: 0,
+      stacking: 'normal',
+	    shadow: true
+    }
+  },
+  series: [
+  	{
+type: 'column',
+color: '#68b65c',
+name: 'OK',
+data: [
+  0.0,0.05,0.11,0.15,0.38,9.12,42.26,36.86,8.69,1.51,0.3,0.18,0.1,0.03,0.01,0.02,0.02,0.0,0.0,0.02,0.0,0.02,0.0,0.0,0.01,0.0,0.0,0.02,0.0,0.0,0.01,0.0,0.01,0.0,0.01,0.01,0.02,0.0,0.0,0.01,0.0,0.01,0.01,0.0
+]
+},
+  	{
+type: 'column',
+color: '#f15b4f',
+name: 'KO',
+data: [
+  
+]
+}
+  ]
+});
+
+new Highcharts.StockChart({
+  chart: {
+    renderTo: 'responseTimeOverTimeContainerId',
+    zoomType: 'x',
+    marginBottom: 60
+  },
+  colors: ['#c4fd90', '#7ff77f', '#6ff2ad', '#61ede6', '#58c7e0', '#4ea1d4', '#487ad9', '#3f52cc', '#7335dc', '#c73905', '#FFA900'],
+  legend: {
+    enabled: true,
+    floating: true,
+    y: -65
+  },
+  title: {
+    text: '\x3cspan class=\"chart_title\"\x3eResponse Time Percentiles over Time (OK)\x3c/span\x3e',
+    useHTML: true
+  },
+  navigator: {
+    baseSeries: 9
+  },
+  rangeSelector: {
+    buttonSpacing: 0,
+    buttonTheme: {
+      fill: '#CFC9C6',
+      padding: 1,
+      stroke: '#000000',
+      'stroke-width': 0.25,
+      style: {
+        color: '#000000',
+        fontWeight: 'bold'
+      },
+      states: {
+        hover: {
+          fill: '#92918C',
+          style: { color: 'black', fontWeight: 'bold' }
+        },
+        select: {
+          fill: '#FFA900',
+          style: { color: 'white' }
+        }
+      }
+    },
+    labelStyle: { color: '#8b897d' },
+    buttons: [
+      { type: 'minute', count: 1, text: '1m' },
+      { type: 'minute', count: 10, text: '10m' },
+      { type: 'hour', count: 1, text: '1h' },
+      { type: 'all', count: 1, text: 'All' }
+    ],
+    selected: 3,
+    inputEnabled: false
+  },
+  xAxis: {
+    type: 'datetime',
+    ordinal: false,
+    minRange: 10000 // can't zoom in below 10 seconds
+  },
+  yAxis:[
+    {
+      min: 0,
+      title: { text: 'Response Time (ms)' },
+      opposite: false
+    }
+  ],
+  tooltip: { valueSuffix: ' ms' },
+  plotOptions: {
+    arearange: { lineWidth: 1 },
+    series: {
+      dataGrouping: { enabled: false }
+    }
+  },
+  series: [
+  
+         {
+name: 'min',
+data: [[1796884597000, null], [1796884598000, null], [1796884599000, null], [1796884600000, null], [1796884601000, null], [1796884602000, null], [1796884603000, null], [1796884604000, null], [1796884605000, null], [1796884606000, null], [1796884607000, null], [1796884608000, null], [1796884609000, null], [1796884610000, null], [1796884611000, null], [1796884612000, 8], [1796884613000, 3], [1796884614000, 5], [1796884615000, 7], [1796884616000, 4], [1796884617000, 5], [1796884618000, 5], [1796884619000, 4], [1796884620000, 4], [1796884621000, 3], [1796884622000, 4], [1796884623000, 4], [1796884624000, 4], [1796884625000, 4], [1796884626000, 4], [1796884627000, 5], [1796884628000, 3], [1796884629000, 3], [1796884630000, 4], [1796884631000, 4], [1796884632000, 3], [1796884633000, 5], [1796884634000, 4], [1796884635000, 3], [1796884636000, 3], [1796884637000, 3], [1796884638000, 2], [1796884639000, 4], [1796884640000, 3], [1796884641000, 4], [1796884642000, 4], [1796884643000, 5], [1796884644000, 3], [1796884645000, 4], [1796884646000, 4], [1796884647000, 4], [1796884648000, 3], [1796884649000, 5], [1796884650000, 3], [1796884651000, 3], [1796884652000, 3], [1796884653000, 3], [1796884654000, 4], [1796884655000, 3], [1796884656000, 3], [1796884657000, 7]],
+type : 'area',
+yAxis: 0,
+zIndex: 10
+},
+         {
+name: '25%',
+data: [[1796884597000, null], [1796884598000, null], [1796884599000, null], [1796884600000, null], [1796884601000, null], [1796884602000, null], [1796884603000, null], [1796884604000, null], [1796884605000, null], [1796884606000, null], [1796884607000, null], [1796884608000, null], [1796884609000, null], [1796884610000, null], [1796884611000, null], [1796884612000, 9], [1796884613000, 9], [1796884614000, 9], [1796884615000, 9], [1796884616000, 9], [1796884617000, 9], [1796884618000, 9], [1796884619000, 9], [1796884620000, 8], [1796884621000, 8], [1796884622000, 8], [1796884623000, 8], [1796884624000, 8], [1796884625000, 8], [1796884626000, 8], [1796884627000, 8], [1796884628000, 8], [1796884629000, 8], [1796884630000, 8], [1796884631000, 8], [1796884632000, 8], [1796884633000, 8], [1796884634000, 8], [1796884635000, 8], [1796884636000, 8], [1796884637000, 8], [1796884638000, 8], [1796884639000, 8], [1796884640000, 8], [1796884641000, 8], [1796884642000, 8], [1796884643000, 8], [1796884644000, 8], [1796884645000, 8], [1796884646000, 8], [1796884647000, 8], [1796884648000, 8], [1796884649000, 8], [1796884650000, 8], [1796884651000, 8], [1796884652000, 8], [1796884653000, 8], [1796884654000, 8], [1796884655000, 8], [1796884656000, 8], [1796884657000, 8]],
+type : 'area',
+yAxis: 0,
+zIndex: 9
+},
+         {
+name: '50%',
+data: [[1796884597000, null], [1796884598000, null], [1796884599000, null], [1796884600000, null], [1796884601000, null], [1796884602000, null], [1796884603000, null], [1796884604000, null], [1796884605000, null], [1796884606000, null], [1796884607000, null], [1796884608000, null], [1796884609000, null], [1796884610000, null], [1796884611000, null], [1796884612000, 10], [1796884613000, 9], [1796884614000, 9], [1796884615000, 10], [1796884616000, 9], [1796884617000, 9], [1796884618000, 10], [1796884619000, 9], [1796884620000, 8], [1796884621000, 8], [1796884622000, 8], [1796884623000, 8], [1796884624000, 8], [1796884625000, 9], [1796884626000, 9], [1796884627000, 9], [1796884628000, 8], [1796884629000, 8], [1796884630000, 9], [1796884631000, 8], [1796884632000, 8], [1796884633000, 8], [1796884634000, 8], [1796884635000, 8], [1796884636000, 8], [1796884637000, 8], [1796884638000, 9], [1796884639000, 8], [1796884640000, 8], [1796884641000, 8], [1796884642000, 8], [1796884643000, 8], [1796884644000, 8], [1796884645000, 8], [1796884646000, 8], [1796884647000, 8], [1796884648000, 8], [1796884649000, 8], [1796884650000, 9], [1796884651000, 8], [1796884652000, 8], [1796884653000, 8], [1796884654000, 8], [1796884655000, 8], [1796884656000, 8], [1796884657000, 8]],
+type : 'area',
+yAxis: 0,
+zIndex: 8
+},
+         {
+name: '75%',
+data: [[1796884597000, null], [1796884598000, null], [1796884599000, null], [1796884600000, null], [1796884601000, null], [1796884602000, null], [1796884603000, null], [1796884604000, null], [1796884605000, null], [1796884606000, null], [1796884607000, null], [1796884608000, null], [1796884609000, null], [1796884610000, null], [1796884611000, null], [1796884612000, 10], [1796884613000, 10], [1796884614000, 10], [1796884615000, 10], [1796884616000, 9], [1796884617000, 10], [1796884618000, 10], [1796884619000, 10], [1796884620000, 9], [1796884621000, 9], [1796884622000, 9], [1796884623000, 9], [1796884624000, 9], [1796884625000, 9], [1796884626000, 9], [1796884627000, 9], [1796884628000, 8], [1796884629000, 9], [1796884630000, 9], [1796884631000, 9], [1796884632000, 8], [1796884633000, 9], [1796884634000, 8], [1796884635000, 9], [1796884636000, 9], [1796884637000, 9], [1796884638000, 9], [1796884639000, 9], [1796884640000, 9], [1796884641000, 9], [1796884642000, 9], [1796884643000, 9], [1796884644000, 9], [1796884645000, 9], [1796884646000, 9], [1796884647000, 9], [1796884648000, 9], [1796884649000, 9], [1796884650000, 9], [1796884651000, 9], [1796884652000, 9], [1796884653000, 9], [1796884654000, 9], [1796884655000, 9], [1796884656000, 8], [1796884657000, 9]],
+type : 'area',
+yAxis: 0,
+zIndex: 7
+},
+         {
+name: '80%',
+data: [[1796884597000, null], [1796884598000, null], [1796884599000, null], [1796884600000, null], [1796884601000, null], [1796884602000, null], [1796884603000, null], [1796884604000, null], [1796884605000, null], [1796884606000, null], [1796884607000, null], [1796884608000, null], [1796884609000, null], [1796884610000, null], [1796884611000, null], [1796884612000, 10], [1796884613000, 10], [1796884614000, 10], [1796884615000, 10], [1796884616000, 9], [1796884617000, 10], [1796884618000, 10], [1796884619000, 10], [1796884620000, 9], [1796884621000, 9], [1796884622000, 9], [1796884623000, 9], [1796884624000, 9], [1796884625000, 9], [1796884626000, 9], [1796884627000, 9], [1796884628000, 9], [1796884629000, 9], [1796884630000, 9], [1796884631000, 9], [1796884632000, 8], [1796884633000, 9], [1796884634000, 9], [1796884635000, 9], [1796884636000, 9], [1796884637000, 9], [1796884638000, 9], [1796884639000, 9], [1796884640000, 9], [1796884641000, 9], [1796884642000, 9], [1796884643000, 9], [1796884644000, 9], [1796884645000, 9], [1796884646000, 9], [1796884647000, 9], [1796884648000, 9], [1796884649000, 9], [1796884650000, 9], [1796884651000, 9], [1796884652000, 9], [1796884653000, 9], [1796884654000, 9], [1796884655000, 9], [1796884656000, 9], [1796884657000, 9]],
+type : 'area',
+yAxis: 0,
+zIndex: 6
+},
+         {
+name: '85%',
+data: [[1796884597000, null], [1796884598000, null], [1796884599000, null], [1796884600000, null], [1796884601000, null], [1796884602000, null], [1796884603000, null], [1796884604000, null], [1796884605000, null], [1796884606000, null], [1796884607000, null], [1796884608000, null], [1796884609000, null], [1796884610000, null], [1796884611000, null], [1796884612000, 10], [1796884613000, 10], [1796884614000, 10], [1796884615000, 11], [1796884616000, 10], [1796884617000, 11], [1796884618000, 10], [1796884619000, 10], [1796884620000, 9], [1796884621000, 9], [1796884622000, 9], [1796884623000, 9], [1796884624000, 9], [1796884625000, 9], [1796884626000, 9], [1796884627000, 10], [1796884628000, 9], [1796884629000, 9], [1796884630000, 9], [1796884631000, 9], [1796884632000, 9], [1796884633000, 9], [1796884634000, 9], [1796884635000, 9], [1796884636000, 9], [1796884637000, 9], [1796884638000, 9], [1796884639000, 9], [1796884640000, 9], [1796884641000, 9], [1796884642000, 9], [1796884643000, 9], [1796884644000, 9], [1796884645000, 9], [1796884646000, 9], [1796884647000, 9], [1796884648000, 9], [1796884649000, 9], [1796884650000, 9], [1796884651000, 9], [1796884652000, 9], [1796884653000, 9], [1796884654000, 9], [1796884655000, 9], [1796884656000, 9], [1796884657000, 9]],
+type : 'area',
+yAxis: 0,
+zIndex: 5
+},
+         {
+name: '90%',
+data: [[1796884597000, null], [1796884598000, null], [1796884599000, null], [1796884600000, null], [1796884601000, null], [1796884602000, null], [1796884603000, null], [1796884604000, null], [1796884605000, null], [1796884606000, null], [1796884607000, null], [1796884608000, null], [1796884609000, null], [1796884610000, null], [1796884611000, null], [1796884612000, 11], [1796884613000, 10], [1796884614000, 11], [1796884615000, 11], [1796884616000, 10], [1796884617000, 11], [1796884618000, 10], [1796884619000, 10], [1796884620000, 9], [1796884621000, 9], [1796884622000, 9], [1796884623000, 9], [1796884624000, 9], [1796884625000, 9], [1796884626000, 9], [1796884627000, 10], [1796884628000, 9], [1796884629000, 9], [1796884630000, 10], [1796884631000, 9], [1796884632000, 9], [1796884633000, 9], [1796884634000, 9], [1796884635000, 9], [1796884636000, 9], [1796884637000, 10], [1796884638000, 12], [1796884639000, 9], [1796884640000, 9], [1796884641000, 9], [1796884642000, 9], [1796884643000, 9], [1796884644000, 9], [1796884645000, 9], [1796884646000, 9], [1796884647000, 9], [1796884648000, 9], [1796884649000, 9], [1796884650000, 10], [1796884651000, 9], [1796884652000, 9], [1796884653000, 9], [1796884654000, 9], [1796884655000, 9], [1796884656000, 9], [1796884657000, 9]],
+type : 'area',
+yAxis: 0,
+zIndex: 4
+},
+         {
+name: '95%',
+data: [[1796884597000, null], [1796884598000, null], [1796884599000, null], [1796884600000, null], [1796884601000, null], [1796884602000, null], [1796884603000, null], [1796884604000, null], [1796884605000, null], [1796884606000, null], [1796884607000, null], [1796884608000, null], [1796884609000, null], [1796884610000, null], [1796884611000, null], [1796884612000, 12], [1796884613000, 10], [1796884614000, 11], [1796884615000, 11], [1796884616000, 10], [1796884617000, 12], [1796884618000, 11], [1796884619000, 10], [1796884620000, 10], [1796884621000, 9], [1796884622000, 9], [1796884623000, 9], [1796884624000, 9], [1796884625000, 10], [1796884626000, 9], [1796884627000, 10], [1796884628000, 9], [1796884629000, 10], [1796884630000, 10], [1796884631000, 9], [1796884632000, 9], [1796884633000, 9], [1796884634000, 9], [1796884635000, 9], [1796884636000, 9], [1796884637000, 10], [1796884638000, 21], [1796884639000, 9], [1796884640000, 9], [1796884641000, 9], [1796884642000, 9], [1796884643000, 9], [1796884644000, 9], [1796884645000, 9], [1796884646000, 9], [1796884647000, 9], [1796884648000, 9], [1796884649000, 9], [1796884650000, 10], [1796884651000, 9], [1796884652000, 9], [1796884653000, 9], [1796884654000, 9], [1796884655000, 9], [1796884656000, 9], [1796884657000, 9]],
+type : 'area',
+yAxis: 0,
+zIndex: 3
+},
+         {
+name: '99%',
+data: [[1796884597000, null], [1796884598000, null], [1796884599000, null], [1796884600000, null], [1796884601000, null], [1796884602000, null], [1796884603000, null], [1796884604000, null], [1796884605000, null], [1796884606000, null], [1796884607000, null], [1796884608000, null], [1796884609000, null], [1796884610000, null], [1796884611000, null], [1796884612000, 13], [1796884613000, 12], [1796884614000, 13], [1796884615000, 12], [1796884616000, 12], [1796884617000, 14], [1796884618000, 12], [1796884619000, 11], [1796884620000, 10], [1796884621000, 10], [1796884622000, 10], [1796884623000, 10], [1796884624000, 9], [1796884625000, 11], [1796884626000, 10], [1796884627000, 12], [1796884628000, 10], [1796884629000, 10], [1796884630000, 10], [1796884631000, 10], [1796884632000, 9], [1796884633000, 10], [1796884634000, 9], [1796884635000, 10], [1796884636000, 11], [1796884637000, 88], [1796884638000, 52], [1796884639000, 10], [1796884640000, 9], [1796884641000, 10], [1796884642000, 10], [1796884643000, 11], [1796884644000, 10], [1796884645000, 9], [1796884646000, 9], [1796884647000, 10], [1796884648000, 10], [1796884649000, 10], [1796884650000, 10], [1796884651000, 10], [1796884652000, 10], [1796884653000, 10], [1796884654000, 10], [1796884655000, 9], [1796884656000, 10], [1796884657000, 10]],
+type : 'area',
+yAxis: 0,
+zIndex: 2
+},
+         {
+name: 'max',
+data: [[1796884597000, null], [1796884598000, null], [1796884599000, null], [1796884600000, null], [1796884601000, null], [1796884602000, null], [1796884603000, null], [1796884604000, null], [1796884605000, null], [1796884606000, null], [1796884607000, null], [1796884608000, null], [1796884609000, null], [1796884610000, null], [1796884611000, null], [1796884612000, 15], [1796884613000, 13], [1796884614000, 14], [1796884615000, 14], [1796884616000, 13], [1796884617000, 17], [1796884618000, 16], [1796884619000, 17], [1796884620000, 10], [1796884621000, 10], [1796884622000, 11], [1796884623000, 10], [1796884624000, 10], [1796884625000, 11], [1796884626000, 11], [1796884627000, 14], [1796884628000, 15], [1796884629000, 11], [1796884630000, 14], [1796884631000, 11], [1796884632000, 11], [1796884633000, 12], [1796884634000, 10], [1796884635000, 11], [1796884636000, 12], [1796884637000, 97], [1796884638000, 58], [1796884639000, 14], [1796884640000, 10], [1796884641000, 10], [1796884642000, 11], [1796884643000, 11], [1796884644000, 11], [1796884645000, 10], [1796884646000, 10], [1796884647000, 14], [1796884648000, 12], [1796884649000, 10], [1796884650000, 14], [1796884651000, 11], [1796884652000, 10], [1796884653000, 12], [1796884654000, 11], [1796884655000, 10], [1796884656000, 11], [1796884657000, 11]],
+type : 'area',
+yAxis: 0,
+zIndex: 1
+}
+  ]
+});
+
+new Highcharts.StockChart({
+  chart: {
+    renderTo: 'requestsContainerId',
+    zoomType: 'x',
+    marginBottom: 60
+  },
+  legend: {
+    enabled: true,
+    floating: true,
+    y: -65
+  },
+  title: {
+    text: '\x3cspan class=\"chart_title\"\x3eNumber of requests per second\x3c/span\x3e',
+    useHTML: true
+  },
+  rangeSelector: {
+    buttonSpacing: 0,
+    buttonTheme: {
+      fill: '#CFC9C6',
+      padding: 1,
+      stroke: '#000000',
+      'stroke-width': 0.25,
+      style: {
+        color: '#000000',
+        fontWeight: 'bold'
+      },
+      states: {
+        hover: {
+          fill: '#92918C',
+          style: { color: 'black', fontWeight: 'bold' }
+        },
+        select: {
+          fill: '#FFA900',
+          style: { color: 'white' }
+        }
+      }
+    },
+    labelStyle: { color: '#8b897d' },
+    buttons: [
+      { type: 'minute', count: 1, text: '1m' },
+      { type: 'minute', count: 10, text: '10m' },
+      { type: 'hour', count: 1, text: '1h' },
+      { type: 'all', count: 1, text: 'All' }
+    ],
+    selected: 3,
+    inputEnabled: false
+  },
+  plotOptions: {
+    series: {
+      dataGrouping: { enabled: false }
+    },
+    area: {
+      stacking: 'normal'
+    }
+  },
+  xAxis: {
+    type: 'datetime',
+    ordinal: false,
+    minRange: 10000 // can't zoom in below 10 seconds
+  },
+  yAxis:[
+    {
+      min: 0,
+      title: { text: 'Number of requests' },
+      opposite: false,
+      reversedStacks: false
+    }
+  ],
+  series: [
+    {
+color: '#5E7BE2',
+name: 'All',
+data: [[1796884597000, 0], [1796884598000, 0], [1796884599000, 0], [1796884600000, 0], [1796884601000, 0], [1796884602000, 0], [1796884603000, 0], [1796884604000, 0], [1796884605000, 0], [1796884606000, 0], [1796884607000, 0], [1796884608000, 0], [1796884609000, 0], [1796884610000, 0], [1796884611000, 0], [1796884612000, 398], [1796884613000, 1004], [1796884614000, 1006], [1796884615000, 1005], [1796884616000, 996], [1796884617000, 1006], [1796884618000, 1001], [1796884619000, 996], [1796884620000, 1000], [1796884621000, 999], [1796884622000, 1006], [1796884623000, 990], [1796884624000, 1010], [1796884625000, 987], [1796884626000, 1012], [1796884627000, 997], [1796884628000, 1000], [1796884629000, 998], [1796884630000, 996], [1796884631000, 1004], [1796884632000, 1006], [1796884633000, 1000], [1796884634000, 990], [1796884635000, 1007], [1796884636000, 998], [1796884637000, 999], [1796884638000, 1003], [1796884639000, 991], [1796884640000, 1006], [1796884641000, 1001], [1796884642000, 1006], [1796884643000, 989], [1796884644000, 1010], [1796884645000, 990], [1796884646000, 1000], [1796884647000, 1001], [1796884648000, 1004], [1796884649000, 994], [1796884650000, 1002], [1796884651000, 1001], [1796884652000, 1002], [1796884653000, 1004], [1796884654000, 991], [1796884655000, 1006], [1796884656000, 997], [1796884657000, 496]],
+tooltip: { valueDecimals: 0 }
+,type: 'area'
+}
+  ]
+});
+
+new Highcharts.StockChart({
+  chart: {
+    renderTo: 'responsesContainerId',
+    zoomType: 'x',
+    marginBottom: 60
+  },
+  legend: {
+    enabled: true,
+    floating: true,
+    y: -65
+  },
+  title: {
+    text: '\x3cspan class=\"chart_title\"\x3eNumber of responses per second\x3c/span\x3e',
+    useHTML: true
+  },
+  rangeSelector: {
+    buttonSpacing: 0,
+    buttonTheme: {
+      fill: '#CFC9C6',
+      padding: 1,
+      stroke: '#000000',
+      'stroke-width': 0.25,
+      style: {
+        color: '#000000',
+        fontWeight: 'bold'
+      },
+      states: {
+        hover: {
+          fill: '#92918C',
+          style: { color: 'black', fontWeight: 'bold' }
+        },
+        select: {
+          fill: '#FFA900',
+          style: { color: 'white' }
+        }
+      }
+    },
+    labelStyle: { color: '#8b897d' },
+    buttons: [
+      { type: 'minute', count: 1, text: '1m' },
+      { type: 'minute', count: 10, text: '10m' },
+      { type: 'hour', count: 1, text: '1h' },
+      { type: 'all', count: 1, text: 'All' }
+    ],
+    selected: 3,
+    inputEnabled: false
+  },
+  plotOptions: {
+    series: {
+      dataGrouping: { enabled: false }
+    },
+    area: {
+      stacking: 'normal'
+    }
+  },
+  xAxis: {
+    type: 'datetime',
+    ordinal: false,
+    minRange: 10000 // can't zoom in below 10 seconds
+  },
+  yAxis:[
+    {
+      min: 0,
+      title: { text: 'Number of responses' },
+      opposite: false,
+      reversedStacks: false
+    }
+  ],
+  series: [
+    {
+color: '#5E7BE2',
+name: 'All',
+data: [[1796884597000, 0], [1796884598000, 0], [1796884599000, 0], [1796884600000, 0], [1796884601000, 0], [1796884602000, 0], [1796884603000, 0], [1796884604000, 0], [1796884605000, 0], [1796884606000, 0], [1796884607000, 0], [1796884608000, 0], [1796884609000, 0], [1796884610000, 0], [1796884611000, 0], [1796884612000, 382], [1796884613000, 1020], [1796884614000, 991], [1796884615000, 1004], [1796884616000, 1012], [1796884617000, 990], [1796884618000, 1002], [1796884619000, 996], [1796884620000, 999], [1796884621000, 999], [1796884622000, 1006], [1796884623000, 1006], [1796884624000, 994], [1796884625000, 1003], [1796884626000, 997], [1796884627000, 997], [1796884628000, 1000], [1796884629000, 1000], [1796884630000, 1009], [1796884631000, 989], [1796884632000, 1006], [1796884633000, 1000], [1796884634000, 1005], [1796884635000, 991], [1796884636000, 998], [1796884637000, 978], [1796884638000, 1026], [1796884639000, 1005], [1796884640000, 991], [1796884641000, 1001], [1796884642000, 1005], [1796884643000, 1005], [1796884644000, 994], [1796884645000, 1006], [1796884646000, 1000], [1796884647000, 1001], [1796884648000, 989], [1796884649000, 1009], [1796884650000, 1002], [1796884651000, 1001], [1796884652000, 987], [1796884653000, 1003], [1796884654000, 1007], [1796884655000, 991], [1796884656000, 1001], [1796884657000, 507]],
+tooltip: { valueDecimals: 0 }
+
+},
+{
+color: '#68b65c',
+name: 'OK',
+data: [[1796884597000, 0], [1796884598000, 0], [1796884599000, 0], [1796884600000, 0], [1796884601000, 0], [1796884602000, 0], [1796884603000, 0], [1796884604000, 0], [1796884605000, 0], [1796884606000, 0], [1796884607000, 0], [1796884608000, 0], [1796884609000, 0], [1796884610000, 0], [1796884611000, 0], [1796884612000, 382], [1796884613000, 1020], [1796884614000, 991], [1796884615000, 1004], [1796884616000, 1012], [1796884617000, 990], [1796884618000, 1002], [1796884619000, 996], [1796884620000, 999], [1796884621000, 999], [1796884622000, 1006], [1796884623000, 1006], [1796884624000, 994], [1796884625000, 1003], [1796884626000, 997], [1796884627000, 997], [1796884628000, 1000], [1796884629000, 1000], [1796884630000, 1009], [1796884631000, 989], [1796884632000, 1006], [1796884633000, 1000], [1796884634000, 1005], [1796884635000, 991], [1796884636000, 998], [1796884637000, 978], [1796884638000, 1026], [1796884639000, 1005], [1796884640000, 991], [1796884641000, 1001], [1796884642000, 1005], [1796884643000, 1005], [1796884644000, 994], [1796884645000, 1006], [1796884646000, 1000], [1796884647000, 1001], [1796884648000, 989], [1796884649000, 1009], [1796884650000, 1002], [1796884651000, 1001], [1796884652000, 987], [1796884653000, 1003], [1796884654000, 1007], [1796884655000, 991], [1796884656000, 1001], [1796884657000, 507]],
+tooltip: { valueDecimals: 0 }
+,type: 'area'
+},
+{
+color: '#f15b4f',
+name: 'KO',
+data: [[1796884597000, 0], [1796884598000, 0], [1796884599000, 0], [1796884600000, 0], [1796884601000, 0], [1796884602000, 0], [1796884603000, 0], [1796884604000, 0], [1796884605000, 0], [1796884606000, 0], [1796884607000, 0], [1796884608000, 0], [1796884609000, 0], [1796884610000, 0], [1796884611000, 0], [1796884612000, 0], [1796884613000, 0], [1796884614000, 0], [1796884615000, 0], [1796884616000, 0], [1796884617000, 0], [1796884618000, 0], [1796884619000, 0], [1796884620000, 0], [1796884621000, 0], [1796884622000, 0], [1796884623000, 0], [1796884624000, 0], [1796884625000, 0], [1796884626000, 0], [1796884627000, 0], [1796884628000, 0], [1796884629000, 0], [1796884630000, 0], [1796884631000, 0], [1796884632000, 0], [1796884633000, 0], [1796884634000, 0], [1796884635000, 0], [1796884636000, 0], [1796884637000, 0], [1796884638000, 0], [1796884639000, 0], [1796884640000, 0], [1796884641000, 0], [1796884642000, 0], [1796884643000, 0], [1796884644000, 0], [1796884645000, 0], [1796884646000, 0], [1796884647000, 0], [1796884648000, 0], [1796884649000, 0], [1796884650000, 0], [1796884651000, 0], [1796884652000, 0], [1796884653000, 0], [1796884654000, 0], [1796884655000, 0], [1796884656000, 0], [1796884657000, 0]],
+tooltip: { valueDecimals: 0 }
+,type: 'area'
+},
+{
+type: 'pie',
+name: 'Distribution',
+data: [
+  {name: 'OK', y: 44905, color: '#68b65c'},
+  {name: 'KO', y: 0, color: '#f15b4f'}
+],
+center: ['87.37%', -40], // relative to the plot width, so it follows the chart width
+size: 70,
+showInLegend: false,
+dataLabels: { enabled: false },
+dataGrouping: { enabled: false }
+}
+  ]
+});
+
+new Highcharts.Chart({
+  chart: {
+    renderTo: 'responseTimeScatterContainerId',
+    type: 'scatter',
+    zoomType: 'xy',
+    marginBottom: 90
+  },
+  xAxis: {
+    title: {
+      enabled: true,
+      text: 'Global number of requests per second',
+      style: { fontWeight: 'bold' }
+    },
+    startOnTick: true,
+    endOnTick: true,
+    showLastLabel: true,
+    min: 0
+  },
+  title: {
+    text: '\x3cspan class=\"chart_title\"\x3eResponse Time against Global Throughput\x3c/span\x3e',
+    useHTML: true
+  },
+  yAxis: {
+    min: 0,
+    title: { text: 'Response Time (ms)' }
+  },
+  tooltip: {
+    formatter: function() {
+         return ''+ this.y +' ms at ' + this.x + ' allreq/s';
+    }
+  },
+  legend: {
+    enabled: true,
+    floating: true,
+    y: 0
+  },
+  plotOptions: {
+    scatter: {
+      marker: {
+        radius: 3,
+        states: {
+          hover: {
+            enabled: true,
+            lineColor: 'rgb(100,100,100)'
+          }
+        }
+      },
+      states: {
+        hover: {
+          marker: { enabled: false }
+        }
+      }
+    }
+  },
+  series: [
+	  {
+type: 'scatter',
+color: '#68b65c',
+name: 'OK',
+data: [
+[496,9],[987,10],[989,9],[990,9],[990,9],[990,9],[991,9],[991,9],[993,12],[994,9],[996,10],[996,10],[996,10],[997,10],[997,9],[998,10],[998,9],[999,9],[999,10],[1000,10],[1000,9],[1000,9],[1000,9],[1001,11],[1001,9],[1001,9],[1001,9],[1002,10],[1002,9],[1003,21],[1004,10],[1004,9],[1004,9],[1004,9],[1005,11],[1006,11],[1006,12],[1006,9],[1006,9],[1006,9],[1006,9],[1006,9],[1007,9],[1010,9],[1010,9],[1012,9]
+]},
+	  {
+type: 'scatter',
+color: '#f15b4f',
+name: 'KO',
+data: [
+
+]}
+	]
+});
+
+    });
+</script>
+</div>
+</body>
+</html>

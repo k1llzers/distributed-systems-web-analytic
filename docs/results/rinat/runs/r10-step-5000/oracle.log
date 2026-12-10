@@ -1,0 +1,38 @@
+# NOTE: this log is from the first evaluation (FAIL: 294 'unexpected' events that had been generated but were in flight
+# when the generator stopped). oracle-report.json is the re-evaluation with the fixed oracle (unrecorded = unknown): PASS.
+[drain] committed lag 0 on 6 partitions (log-end total 313723) after 3 s
+[export] 85223 distinct (website_id, event_id) pairs -> /c/Users/r-rin/Desktop/DataIntensive_Projects/distributed-systems-web-analytic/load-tests/build/runs/r10-step-5000/stored.tsv.gz
+{
+  "runId": "r10-step-5000",
+  "verdict": "FAIL",
+  "submitted": 93514,
+  "accepted": 84772,
+  "rejected": 81,
+  "unknownOutcome": 8661,
+  "storedLogical": 84929,
+  "rawRows": 85223,
+  "physicalDuplicates": 0,
+  "missing": 0,
+  "unexpected": 294,
+  "unknownStored": 157,
+  "unknownNotStored": 8504,
+  "rejectedStored": 0,
+  "exactMatch": false,
+  "missingSamples": [],
+  "unexpectedSamples": ["bfd240ba-3345-4e81-8799-49048e4e0b3b/8c2dc12d-e316-40ed-8000-000000007f21: index 32545 never submitted", "34eaf9cb-7235-4799-8212-0ccefcf778ce/8c2dc12d-e316-40ed-8000-00000001c094: index 114836 never submitted", "7f7cbdfe-700a-45a8-b655-32d541e7287c/8c2dc12d-e316-40ed-8000-000000007f44: index 32580 never submitted", "610b61fa-ac72-4b89-9cbb-7b272de9eb95/8c2dc12d-e316-40ed-8000-000000007f28: index 32552 never submitted", "29edbce2-a806-435a-a27c-275c3d62b509/8c2dc12d-e316-40ed-8000-00000001c086: index 114822 never submitted", "3c02ef4c-fbb4-4e0c-a459-9db04c4a9d6d/8c2dc12d-e316-40ed-8000-00000001c08d: index 114829 never submitted", "d07a614a-ee70-45e5-81da-a1431e1d7160/8c2dc12d-e316-40ed-8000-00000001c073: index 114803 never submitted", "3754d69b-754c-469a-b544-f73d5fa4695a/8c2dc12d-e316-40ed-8000-000000007f38: index 32568 never submitted", "f157d9f3-ae64-4ee8-a67c-6931c599f4b3/8c2dc12d-e316-40ed-8000-0000000125f9: index 75257 never submitted", "ccd2f088-5289-44f3-943a-4cc3520a4d9d/8c2dc12d-e316-40ed-8000-00000001c0a4: index 114852 never submitted"]
+}
+ORACLE FAIL -> C:\Users\r-rin\Desktop\DataIntensive_Projects\distributed-systems-web-analytic\load-tests\build\runs\r10-step-5000\oracle-report.json
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':load-tests:oracle'.
+> Process 'command 'C:\Program Files\Java\jdk-21\bin\java.exe'' finished with non-zero exit value 1
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights.
+> Get more help at https://help.gradle.org.
+
+BUILD FAILED in 1s

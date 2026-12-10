@@ -1,0 +1,22 @@
+[drain] committed lag 0 on 6 partitions (log-end total 18500) after 3 s
+[export] 6000 distinct (website_id, event_id) pairs -> /c/Users/r-rin/Desktop/DataIntensive_Projects/distributed-systems-web-analytic/load-tests/build/runs/r10-step-100/stored.tsv.gz
+{
+  "runId": "r10-step-100",
+  "verdict": "PASS",
+  "submitted": 6000,
+  "accepted": 6000,
+  "rejected": 0,
+  "unknownOutcome": 0,
+  "storedLogical": 6000,
+  "rawRows": 6000,
+  "physicalDuplicates": 0,
+  "missing": 0,
+  "unexpected": 0,
+  "unknownStored": 0,
+  "unknownNotStored": 0,
+  "rejectedStored": 0,
+  "exactMatch": true,
+  "missingSamples": [],
+  "unexpectedSamples": []
+}
+ORACLE PASS -> C:\Users\r-rin\Desktop\DataIntensive_Projects\distributed-systems-web-analytic\load-tests\build\runs\r10-step-100\oracle-report.json
