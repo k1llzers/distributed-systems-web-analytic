@@ -19,7 +19,9 @@ import org.springframework.stereotype.Component;
 /**
  * One poll batch (1..max.poll.records) → validate every record → one synchronous batch INSERT.
  * The method returns normally only after the whole batch is stored; the container then commits the
- * offsets synchronously (AckMode.BATCH). Any failure propagates, so no offset of the batch is committed.
+ * offsets synchronously (AckMode.BATCH). Any failure propagates, so no offset of the batch is committed:
+ * a write failure is retried as a whole batch, an invalid record stops the container
+ * ({@link com.example.webanalytics.processor.config.KafkaListenerConfiguration#errorHandler}).
  * No buffering between polls.
  */
 @Component
@@ -30,6 +32,8 @@ public class EventBatchListener {
     private final EventRowWriter writer;
     private final ProcessorMetrics metrics;
     private final Clock clock;
+    /** Consecutive failed write attempts; touched only by the single listener thread. */
+    private int failedAttempts;
 
     public EventBatchListener(EventRowWriter writer, ProcessorMetrics metrics, Clock clock) {
         this.writer = writer;
@@ -50,14 +54,18 @@ public class EventBatchListener {
         try {
             writer.write(batch);
         } catch (EventWriteException e) {
+            // Unknown outcome included: the error handler re-delivers the same batch (logged by BatchRetryLogger).
             metrics.writeFailed();
-            Throwable cause = e.getCause() != null ? e.getCause() : e;
-            log.warn("Batch INSERT failed, batch will be retried: size={}, first={}, error={}: {}",
-                    batch.size(), position(records.get(0)), cause.getClass().getSimpleName(), cause.getMessage());
+            failedAttempts++;
             throw e;
         }
         Duration insertDuration = Duration.ofNanos(System.nanoTime() - start);
         metrics.batchStored(batch.size(), insertDuration);
+        if (failedAttempts > 0) {
+            log.info("Batch stored after {} failed attempt(s); rows may be stored more than once: size={}, first={}",
+                    failedAttempts, batch.size(), position(records.get(0)));
+            failedAttempts = 0;
+        }
 
         long now = clock.millis();
         for (IngestedEvent event : batch) {

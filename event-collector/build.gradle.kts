@@ -17,3 +17,13 @@ dependencies {
     testImplementation(libs.testcontainers.kafka)
     testRuntimeOnly(libs.junit.platform.launcher)
 }
+
+// Version-free name so the Dockerfile does not depend on the project version.
+tasks.bootJar {
+    archiveFileName.set("event-collector.jar")
+}
+
+// The HAProxy/Collector integration test (T17/T18) builds the image from the Dockerfile.
+tasks.named("integrationTest") {
+    dependsOn(tasks.bootJar)
+}

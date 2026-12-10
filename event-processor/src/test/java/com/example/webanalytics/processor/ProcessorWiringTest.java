@@ -14,7 +14,8 @@ import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
 import org.springframework.kafka.listener.ContainerProperties.AckMode;
-import org.springframework.kafka.listener.DefaultErrorHandler;
+import org.springframework.boot.actuate.health.HealthEndpointGroups;
+import org.springframework.kafka.listener.CommonDelegatingErrorHandler;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -42,6 +43,9 @@ class ProcessorWiringTest {
     @Autowired
     DataSource dataSource;
 
+    @Autowired
+    HealthEndpointGroups healthGroups;
+
     @Test
     void oneBatchListenerThreadWithBatchAckModeAndSyncCommits() {
         var container = (ConcurrentMessageListenerContainer<?, ?>) listeners.getListenerContainer(
@@ -55,7 +59,17 @@ class ProcessorWiringTest {
         assertThat(container.getContainerProperties().isSyncCommits()).isTrue();
         assertThat(container.getContainerProperties().getPollTimeout()).isEqualTo(1000);
         assertThat(container.getContainerProperties().getShutdownTimeout()).isEqualTo(50_000);
-        assertThat(container.getCommonErrorHandler()).isInstanceOf(DefaultErrorHandler.class);
+        assertThat(container.getCommonErrorHandler()).isInstanceOf(CommonDelegatingErrorHandler.class);
+    }
+
+    @Test
+    void readinessNeedsClickHouseAndAConsumingListenerLivenessNeither() {
+        var readiness = healthGroups.get("readiness");
+        assertThat(readiness.isMember("db")).isTrue();
+        assertThat(readiness.isMember("eventListener")).isTrue();
+        var liveness = healthGroups.get("liveness");
+        assertThat(liveness.isMember("db")).isFalse();
+        assertThat(liveness.isMember("eventListener")).isFalse();
     }
 
     @Test
