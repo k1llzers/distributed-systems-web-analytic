@@ -1,0 +1,25 @@
+<clickhouse>
+    <timezone>UTC</timezone>
+    <remote_servers>
+        <analytics_cluster>
+            <!-- Preserve initial_user and its table privileges, including remote execution. -->
+            <secret from_env="CLICKHOUSE_CLUSTER_SECRET"/>
+            <shard>
+                <weight>1</weight>
+                <internal_replication>false</internal_replication>
+                <replica>
+                    <host>clickhouse-1</host>
+                    <port>9000</port>
+                </replica>
+            </shard>
+            <shard>
+                <weight>1</weight>
+                <internal_replication>false</internal_replication>
+                <replica>
+                    <host>clickhouse-2</host>
+                    <port>9000</port>
+                </replica>
+            </shard>
+        </analytics_cluster>
+    </remote_servers>
+</clickhouse>
